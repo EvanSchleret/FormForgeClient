@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog.
 
+## v2.6.1 - 2026-12-08
+
+### v2.6.1
+
+#### ✨ Highlights
+
+##### 📎 Reliable multiple file uploads
+
+Managed multipart submissions now send multiple-file fields using array keys. PHP and Laravel can receive every selected file, including when a multiple-file field contains only one file.
+
+#### 🐛 Bug Fixes
+
+- **Uploads**: serialize multiple files with `fieldName[]` while preserving `fieldName` for single-file fields. [(3a5e882)](https://github.com/EvanSchleret/FormForgeClient/commit/3a5e882)
+
+#### ❤️ Contributors
+
+- @EvanSchleret
+
+Full Changelog: [v2.6.0...v2.6.1](https://github.com/EvanSchleret/FormForgeClient/compare/v2.6.0...v2.6.1)
+
 ## v2.6.0 - 2026-12-08
 
 ### v2.6.0
@@ -41,6 +61,7 @@ Use `FormForgeSettings` on a dedicated page to load and save a form’s settings
 
 ```vue
 <FormForgeSettings form-key="customer-survey" />
+
 
 
 ```
@@ -90,6 +111,7 @@ const { statistics, fetchStatistics } = useFormForgeStatistics({
 })
 
 await fetchStatistics()
+
 
 
 
@@ -170,6 +192,7 @@ File fields now support accepted types, per-file size limits, maximum file count
   max_files: 3,
   max_total_size: 10_000_000
 }
+
 
 
 
