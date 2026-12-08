@@ -4,6 +4,31 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog.
 
+## v2.6.0 - 2026-12-08
+
+### v2.6.0
+
+#### ✨ Highlights
+
+##### 📤 Managed uploads by default
+
+Form submissions now use managed uploads by default. Applications that explicitly select `staged` or `direct` uploads can continue to use them, but those modes are deprecated and will be removed in version 3.0.0.
+
+##### 📏 File upload limits
+
+Configure file limits in the builder and validate file size and count limits before submission. Form-wide limits are also available through the form schema.
+
+#### 🚀 Features
+
+- **Uploads**: use managed uploads by default and warn when deprecated `staged` or `direct` modes are selected. [(25793d8)](https://github.com/EvanSchleret/FormForgeClient/commit/25793d8)
+- **Uploads**: configure file limits in the builder and validate file and submission-wide limits. [(a0b9df7)](https://github.com/EvanSchleret/FormForgeClient/commit/a0b9df7)
+
+#### ❤️ Contributors
+
+- @EvanSchleret
+
+Full Changelog: [v2.5.0...main](https://github.com/EvanSchleret/FormForgeClient/compare/v2.5.0...main)
+
 ## v2.5.0 - 2026-10-25
 
 ### v2.5.0
@@ -16,6 +41,7 @@ Use `FormForgeSettings` on a dedicated page to load and save a form’s settings
 
 ```vue
 <FormForgeSettings form-key="customer-survey" />
+
 
 ```
 ##### 🔐 Protected form rendering
@@ -64,6 +90,7 @@ const { statistics, fetchStatistics } = useFormForgeStatistics({
 })
 
 await fetchStatistics()
+
 
 
 
@@ -143,6 +170,7 @@ File fields now support accepted types, per-file size limits, maximum file count
   max_files: 3,
   max_total_size: 10_000_000
 }
+
 
 
 
