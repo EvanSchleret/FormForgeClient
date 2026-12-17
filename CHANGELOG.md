@@ -4,6 +4,44 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog.
 
+## v3.0.1 - 2026-12-17
+
+### v3.0.1
+
+#### ✨ Highlights
+
+##### 🌟 Open legacy forms without triggering autosave
+
+Enable autosave as soon as the builder mounts. Opening a saved form, selecting a question or leaving an unchanged field sends no write request. The editor starts with `dirty === false` and `saveStatus === 'idle'`. Use `hasUnpublishedChanges` separately to show a draft awaiting publication.
+
+```vue
+<FormForgeBuilder
+  load-form-key="contact"
+  autosave
+  autosave-on-blur
+  :autosave-delay="1200"
+/>
+```
+Editing only the title sends a PATCH containing only `title`, even when the editor fills in missing settings for older questions. Programmatic edits still trigger autosave without a click or keystroke.
+
+##### 📦 Upgrade from 3.0.0
+
+```sh
+bun add @evanschleret/formforgeclient@3.0.1
+```
+No backend changes or database migrations are required for this patch. Remove any workaround that delays autosave until the first interaction. Keep existing navigation guards and explicit confirmation for sensitive settings.
+
+#### 🐛 Bug Fixes
+
+- **Editor** — Normalize definitions before tracking changes, ignore object key order and preserve meaningful list order. Pending saves keep their original scope and revision when switching forms. Late responses cannot replace a newer definition. [(dc37c67)](https://github.com/EvanSchleret/FormForgeClient/commit/dc37c672f49b7f0b0c8ba2c5e15151e8672e9687)
+- **Uploads** — Preview legacy file fields with `accept: null` without a validation error. [(2901471)](https://github.com/EvanSchleret/FormForgeClient/commit/290147191ba7b4555d79e9ec8e2c02d4c13cd21e)
+
+#### ❤️ Contributors
+
+- @EvanSchleret
+
+Full Changelog: [v3.0.0...v3.0.1](https://github.com/EvanSchleret/FormForgeClient/compare/v3.0.0...v3.0.1)
+
 ## v3.0.0 - 2026-12-17
 
 ### v3.0.0
