@@ -57,7 +57,7 @@ function warnDeprecatedUploadMode(mode: FormForgeUploadMode): void {
   }
 
   warnedDeprecatedUploadModes.add(mode)
-  console.warn(`[FormForge] The ${mode} upload mode is deprecated and will be removed in 3.0.0. Use managed uploads.`)
+  console.warn(`[FormForge] The ${mode} upload mode is deprecated. Use managed uploads.`)
 }
 
 function isReservedSubmissionFieldName(fieldName: string): boolean {
