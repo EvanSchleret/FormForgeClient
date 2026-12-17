@@ -4,7 +4,13 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   plugins: [vue()],
   test: {
-    environment: 'node',
-    include: ['test/**/*.spec.ts']
+    projects: [
+      { extends: true, test: { name: 'unit', include: ['test/**/*.spec.ts'], exclude: ['test/editor-hydration.spec.ts'] } },
+      {
+        extends: true,
+        resolve: { alias: { '#imports': new URL('./test/fixtures/vue-imports.ts', import.meta.url).pathname } },
+        test: { name: 'editor', environment: 'happy-dom', include: ['test/editor-hydration.spec.ts'] }
+      }
+    ]
   }
 })
