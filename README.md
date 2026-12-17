@@ -107,7 +107,15 @@ const forms = await management.listForms(false)
 
 Read the [3.0 migration guide](https://formforge.schleret.ch/docs/getting-started/migration-v3) before deploying the Laravel and Nuxt packages.
 
-Pair with FormForge 3.0 and its workspace migration. Use management data for editing. Public schema URLs now resolve the published snapshot only. The builder loads the working definition with `load-form-key`. A supplied `load-form-version` must match that working version. Call `restoreVersion` explicitly after confirmation to edit historical content. With an externally loaded model supply its current `revision-id`, key and complete initial state. Remount for a new externally supplied model. Keep respondent answer drafts independent.
+Pair with FormForge 3.0 and its workspace migration. Use management data for editing. Public schema URLs now resolve the published snapshot only. The builder loads the working definition with `load-form-key`. A supplied `load-form-version` must match that working version. Call `restoreVersion` explicitly after confirmation to edit historical content. With an externally loaded model supply its current `revision-id`, key and complete initial state. Keep respondent answer drafts independent.
+
+### Autosave on load (3.0.1)
+
+Enable `autosave` and `autosave-on-blur` directly, including during SSR hydration. Opening a definition, changing the selection, blurring an unchanged control, calling `flush()` or leaving a clean editor sends no mutation. The editor starts with `dirty === false`, `saveStatus === 'idle'` and `lastSavedAt === null`. Use `hasUnpublishedChanges` separately to show work awaiting publication.
+
+Legacy fields and page logic are prepared in memory before change tracking starts. Changing only the title sends only `title` in the PATCH. Object property order is ignored, while page, question and option order matters. An empty new builder stays local until a valid edit triggers autosave or the consumer explicitly saves or publishes a valid form. Fields requiring confirmation still require an explicit action.
+
+For an external `v-model`, changes within the same form and revision count as edits, including programmatic changes. Before switching forms or tenants, await `editor.canLeave()` and stop if it returns false. Supply a replacement model and its matching `revision-id` together. When the target changes without a fresh model and revision, the builder can reload the working definition by identifier. Keep keys and UUIDs immutable within an editing session.
 
 ### External actions
 
