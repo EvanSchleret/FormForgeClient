@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { toRef } from '#imports'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useFormForgeI18n } from '../../../composables/useFormForgeI18n'
 import type { FormForgeFieldSchema, FormForgeFieldType, FormForgePageSchema } from '../../../types'
@@ -38,11 +39,7 @@ const props = withDefaults(defineProps<Props>(), {
   selected: false
 })
 
-const page = props.page
-const field = props.field
-const fieldTypeItems = props.fieldTypeItems
-const futureBlockItems = props.futureBlockItems
-
+const field = toRef(props, 'field')
 const emit = defineEmits<{
   (event: 'select'): void
   (event: 'move-up'): void
@@ -57,7 +54,7 @@ const emit = defineEmits<{
 const { t } = useFormForgeI18n()
 
 function fieldTypeIcon(type: FormForgeFieldType): string {
-  return fieldTypeItems.find((item) => item.value === type)?.icon ?? 'i-lucide-circle-help'
+  return props.fieldTypeItems.find((item) => item.value === type)?.icon ?? 'i-lucide-circle-help'
 }
 
 function isTextFieldType(type: FormForgeFieldType): boolean {
@@ -69,19 +66,19 @@ function isChoiceFieldType(type: FormForgeFieldType): boolean {
 }
 
 function fieldMenuItems(): DropdownMenuItem[] {
-  const changeTypeChildren: DropdownMenuItem[] = fieldTypeItems.map((item) => ({
+  const changeTypeChildren: DropdownMenuItem[] = props.fieldTypeItems.map((item) => ({
     label: item.label,
     icon: item.icon,
     onSelect: () => emit('change-type', item.value)
   }))
 
-  const addBelowChildren: DropdownMenuItem[] = fieldTypeItems.map((item) => ({
+  const addBelowChildren: DropdownMenuItem[] = props.fieldTypeItems.map((item) => ({
     label: item.label,
     icon: item.icon,
     onSelect: () => emit('add-below', item.value)
   }))
 
-  const moveToBlockChildren: DropdownMenuItem[] = futureBlockItems.map((item) => ({
+  const moveToBlockChildren: DropdownMenuItem[] = props.futureBlockItems.map((item) => ({
     label: item.label,
     onSelect: () => emit('move-to-block', item.value)
   }))
@@ -137,29 +134,29 @@ function fieldMenuItems(): DropdownMenuItem[] {
 }
 
 function questionLabelHtml(): string {
-  if (typeof field.label !== 'string' || field.label.trim() === '') {
+  if (typeof props.field.label !== 'string' || props.field.label.trim() === '') {
     return ''
   }
 
-  return sanitizeFormForgeInlineRichText(field.label)
+  return sanitizeFormForgeInlineRichText(props.field.label)
 }
 
 function isAddressFieldRequired(): boolean {
-  if (field.type !== 'address' || !Array.isArray(field.address_fields)) {
+  if (props.field.type !== 'address' || !Array.isArray(props.field.address_fields)) {
     return false
   }
 
-  return field.address_fields.some((addressField) => {
+  return props.field.address_fields.some((addressField) => {
     return addressField.visible && addressField.required
   })
 }
 
 function questionRequiredLabel(): string {
-  if (field.type === 'address') {
+  if (props.field.type === 'address') {
     return isAddressFieldRequired() ? t('builder.required') : t('builder.optional')
   }
 
-  return field.required ? t('builder.required') : t('builder.optional')
+  return props.field.required ? t('builder.required') : t('builder.optional')
 }
 
 function blockEnterKeydown(_editor: unknown, event: KeyboardEvent): boolean {

@@ -387,3 +387,22 @@ it('does not send a code typed after explicit save until confirmed again', async
   await editor.save()
   expect(patchForm).toHaveBeenLastCalledWith('first', { access_code: 'later' }, expect.objectContaining({ ifMatch: 'r2' }))
 })
+
+it('treats reordered API and draft object keys as equivalent while preserving nested edits', async () => {
+  const { useFormForgeSettings } = await import('../src/runtime/composables/useFormForgeSettings')
+  const api = { extra: { zero: 0, flag: false, blank: '', list: [], unset: null } }
+  listForms.mockResolvedValue([{ key: 'first', schema: { ...formSchema, api }, revision_id: 'r1' }])
+  patchForm.mockReset().mockResolvedValue({ revision_id: 'r2' })
+  const editor = useFormForgeSettings({ formKey: 'first' })
+  await editor.load()
+  editor.settings.value.api = { extra: { unset: null, list: [], blank: '', flag: false, zero: 0 } }
+  expect(editor.dirty.value).toBe(false)
+  expect(editor.hasChanges.value).toBe(false)
+  await editor.flush()
+  expect(patchForm).not.toHaveBeenCalled()
+  editor.settings.value.api = { extra: { ...api.extra, zero: false } }
+  expect(editor.requiresConfirmation.value).toBe(true)
+  expect(await editor.canLeave()).toBe(false)
+  await editor.save()
+  expect(patchForm).toHaveBeenCalledOnce()
+})

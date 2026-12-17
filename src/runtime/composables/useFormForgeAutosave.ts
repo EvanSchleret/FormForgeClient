@@ -1,3 +1,4 @@
+import { formForgeSnapshot } from '../utils/object'
 import { computed, getCurrentScope, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import type { FormForgeClientError } from '../types'
 
@@ -26,7 +27,7 @@ export interface FormForgeAutosaveOptions<T> {
 }
 
 export function useFormForgeAutosave<T>(options: FormForgeAutosaveOptions<T>) {
-  const snapshot = computed(() => JSON.stringify(options.read()))
+  const snapshot = computed(() => formForgeSnapshot(options.read()))
   const baseline = ref(snapshot.value)
   const unconfirmed = ref(false)
   const dirty = computed(() => unconfirmed.value || baseline.value !== snapshot.value)
@@ -97,7 +98,7 @@ export function useFormForgeAutosave<T>(options: FormForgeAutosaveOptions<T>) {
           throw reason
         }
         if (!current()) throw new Error('Editor context changed')
-        baseline.value = JSON.stringify(sent)
+        baseline.value = formForgeSnapshot(sent)
         pending = undefined
         unconfirmed.value = false
         force = false
@@ -145,7 +146,7 @@ export function useFormForgeAutosave<T>(options: FormForgeAutosaveOptions<T>) {
     const id = generation
     try {
       if (running) await running
-      if (id !== generation) return false
+      if (id !== generation || saveStatus.value === 'conflict') return false
       if (dirty.value && (!enabled() || options.allowAutomatic?.() === false)) return false
       if (dirty.value || pending) await run(undefined, false, true)
       return id === generation && !dirty.value

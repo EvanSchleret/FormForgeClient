@@ -3,7 +3,7 @@ import { toRef } from '#imports'
 import { parseDate, parseTime } from '@internationalized/date'
 import type { DateValue, Time } from '@internationalized/date'
 import { useFormForgeI18n } from '../../../composables/useFormForgeI18n'
-import { normalizeFormForgeValidationConfig } from '../../../utils/validation'
+import { isValidationConfig } from '../../../utils/validation'
 import type {
   FormForgeFieldSchema,
   FormForgeFieldValidationConfig,
@@ -38,14 +38,6 @@ function fieldMeta(): Record<string, unknown> {
   return field.value.meta as Record<string, unknown>
 }
 
-function isValidationConfig(value: unknown): value is FormForgeFieldValidationConfig {
-  return value !== null
-    && typeof value === 'object'
-    && !Array.isArray(value)
-    && ((value as FormForgeFieldValidationConfig).match === 'all' || (value as FormForgeFieldValidationConfig).match === 'any')
-    && Array.isArray((value as FormForgeFieldValidationConfig).rules)
-}
-
 function isTemporalRangeValidationValue(value: unknown): value is FormForgeTemporalValidationRangeValue {
   return typeof value === 'object'
     && value !== null
@@ -58,17 +50,8 @@ function isTemporalRangeValidationOperator(operator: FormForgeFieldValidationOpe
 }
 
 function validationConfig(): FormForgeFieldValidationConfig | null {
-  const candidate = fieldMeta().validation
-  if (!isValidationConfig(candidate)) {
-    return null
-  }
-
-  const normalized = normalizeFormForgeValidationConfig(candidate, props.mode)
-  if (normalized !== candidate) {
-    fieldMeta().validation = normalized
-  }
-
-  return normalized
+  const candidate = field.value.meta?.validation
+  return isValidationConfig(candidate) ? candidate : null
 }
 
 function validationModeLabel(): string {

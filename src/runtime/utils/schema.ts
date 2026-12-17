@@ -373,7 +373,7 @@ function normalizePages(value: FormForgeJsonValue | undefined, locale?: string):
   }
 }
 
-function buildPagesFromFlatFields(fields: FormForgeFieldSchema[]): FormForgePageSchema[] {
+export function buildPagesFromFlatFields(fields: FormForgeFieldSchema[]): FormForgePageSchema[] {
   const pages: FormForgePageSchema[] = []
 
   for (const field of fields) {

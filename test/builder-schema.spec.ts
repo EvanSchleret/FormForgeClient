@@ -100,3 +100,33 @@ describe('FormForge builder schema helpers', () => {
     expect(page.title).toBe('Page 1')
   })
 })
+
+it('normalizes historical identifiers, operators and page logic deterministically without erasing flags', () => {
+  const source = {
+    key: 'public-key', uuid: null, schema_version: 1, api: { extension: { enabled: false } },
+    conditions: [],
+    pages: [{
+      title: 'Legacy', fields: [{
+        type: 'text', name: 'public_name', readonly: true, nullable: true, disabled: true,
+        meta: { extra: 0, validation: { match: 'any', rules: [{ operator: 'after', value: 0 }] } }
+      }, { type: 'file', field_key: 'fk_1_legacy_1', name: 'proof', accept: null }],
+      meta: { logic: { version: 1, extra: 'keep', rules: [{ when: [], then: { action: 'goto_block', block_index: 2 } }] } }
+    }, { page_key: 'pg_legacy_1', fields: [] }] as unknown as FormForgePageSchema[]
+  }
+  const draft = structuredClone(source)
+  const second = structuredClone(source)
+  sanitizeFormForgeBuilderDraft(draft, 'en', true)
+  sanitizeFormForgeBuilderDraft(second, 'en', true)
+  expect(draft).toEqual(second)
+  sanitizeFormForgeBuilderDraft(draft, 'en', true)
+  expect(draft).toEqual(second)
+  expect(draft.pages[0].page_key).not.toBe(draft.pages[1].page_key)
+  expect(draft.pages[0].fields[0].field_key).not.toBe('fk_1_legacy_1')
+  expect(draft.pages[0].fields[0]).toMatchObject({
+    name: 'public_name', page_key: draft.pages[0].page_key, readonly: true, nullable: true, disabled: true,
+    meta: { extra: 0, validation: { match: 'any', rules: [{ operator: 'min', value: 0 }] } }
+  })
+  expect(draft.pages[0].fields[1]).toMatchObject({ name: 'proof', field_key: 'fk_1_legacy_1', accept: null })
+  expect(draft.pages[1].fields).toEqual([])
+  expect(draft.pages[0].meta.logic).toMatchObject({ extra: 'keep' })
+})

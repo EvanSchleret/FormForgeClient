@@ -36,7 +36,7 @@ function resolveBaseURLParams(input: FormForgeBaseURLParamsInput | undefined): F
   return input
 }
 
-function resolveBaseURL(baseURLTemplate: string, paramsInput: FormForgeBaseURLParamsInput | undefined): string {
+export function resolveBaseURL(baseURLTemplate: string, paramsInput: FormForgeBaseURLParamsInput | undefined): string {
   if (!baseURLTemplate.includes('{')) {
     return baseURLTemplate
   }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useFormForgeI18n } from '../../../composables/useFormForgeI18n'
 import type {
   FormForgeFieldSchema,
@@ -11,6 +12,7 @@ import {
   createPageLogicRule,
   createPageLogicThen,
   ensurePageLogic,
+  isPageLogic,
   findFieldByKey,
   getCurrentAndFuturePageQuestions,
   isChoiceFieldType,
@@ -31,7 +33,7 @@ const props = withDefaults(defineProps<Props>(), {
   readonly: false
 })
 
-const logic = ensurePageLogic(props.page)
+const logic = computed(() => isPageLogic(props.page.meta?.logic) ? props.page.meta.logic : ensurePageLogic(props.page))
 const { t } = useFormForgeI18n()
 
 function logicMatchItems(): Array<{ label: string, value: 'all' | 'any' }> {
@@ -151,7 +153,7 @@ function thenActionItems(): Array<{ label: string, value: 'require' | 'goto_bloc
 }
 
 function addLogicRule(): void {
-  logic.rules.push(createPageLogicRule())
+  logic.value.rules.push(createPageLogicRule())
 }
 
 function addThenAction(rule: FormForgePageLogicRule): void {

@@ -32,7 +32,7 @@ import type {
   FormForgeStatisticsQuery,
   FormForgeStatisticsResponse
 } from '../types'
-import { createFormForgeHttpAdapter } from './http'
+import { createFormForgeHttpAdapter, resolveBaseURL } from './http'
 import { createFormForgeAccessChallenge, fetchFormForgeAccessStatus, verifyFormForgeAccessChallenge } from './access'
 import { deleteCurrentFormForgeDraft, fetchCurrentFormForgeDraft, saveFormForgeDraft } from './drafts'
 import { fetchFormForgePublished, fetchFormForgeDiff, fetchFormForgeFormRoute, fetchFormForgeForms, fetchFormForgeRevisions, createFormForgeForm, deleteFormForgeForm, patchFormForgeForm, publishFormForgeForm, type FormForgeManagementRequestOptions, type FormForgeMutationOptions, unpublishFormForgeForm } from './management'
@@ -164,7 +164,7 @@ class FormForgeClientImpl implements FormForgeClient {
     }
   }
 
-  private resolveRequestScope(scope: FormForgeScope | undefined): FormForgeResolvedScope | undefined {
+  resolveRequestScope(scope: FormForgeScope | undefined): FormForgeResolvedScope | undefined {
     const targetScope: FormForgeScope | undefined = scope ?? this.config.defaultScope
 
     if (targetScope === undefined) {
@@ -369,4 +369,26 @@ class FormForgeClientImpl implements FormForgeClient {
 
 export function createFormForgeClient(config: FormForgeClientConfig = {}): FormForgeClient {
   return new FormForgeClientImpl(config)
+}
+
+export function captureEditorConnection(client: FormForgeClient, endpoint?: string, scope?: FormForgeScope) {
+  const native = client instanceof FormForgeClientImpl
+  let resolved
+  try {
+    resolved = native ? client.resolveRequestScope(scope) : scope
+  } catch (error) {
+    return {
+      get client(): FormForgeClient { throw error },
+      request: { endpoint, scope },
+      baseURL: undefined
+    }
+  }
+  const target = typeof resolved === 'object' ? { prefix: resolved.prefix, params: { ...resolved.params } } : resolved
+  const config = client.config
+  const baseURL = native && config.baseURL ? resolveBaseURL(config.baseURL, config.baseURLParams) : undefined
+  return {
+    client: baseURL && baseURL !== config.baseURL ? createFormForgeClient({ ...config, baseURL }) : client,
+    request: { endpoint, scope: target },
+    baseURL
+  }
 }

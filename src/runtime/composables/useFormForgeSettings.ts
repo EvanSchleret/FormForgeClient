@@ -1,3 +1,5 @@
+import { captureEditorConnection } from '../api/client'
+import { formForgeSnapshot } from '../utils/object'
 import { assertFormForgeConfirmation } from '../utils/management-confirmation'
 import { useFormForgeAutosave } from './useFormForgeAutosave'
 import { computed, ref, toRaw } from '#imports'
@@ -99,11 +101,11 @@ export function buildFormForgeSettingsPatch(
     patch.access_code = accessCode
   }
 
-  if (JSON.stringify(current.drafts) !== JSON.stringify(original.drafts)) {
+  if (formForgeSnapshot(current.drafts) !== formForgeSnapshot(original.drafts)) {
     patch.drafts = cloneValue(current.drafts)
   }
 
-  if (JSON.stringify(current.api) !== JSON.stringify(original.api)) {
+  if (formForgeSnapshot(current.api) !== formForgeSnapshot(original.api)) {
     patch.api = cloneValue(current.api)
   }
 
@@ -136,8 +138,9 @@ export function useFormForgeSettings(options: UseFormForgeSettingsOptions = {}) 
   const formKey = ref<string | null>(options.formKey ?? options.formUuid ?? null)
   const loading = ref<boolean>(false)
   const revisionId = ref<string>()
-  let endpoint = options.endpoint
-  let scope = options.scope
+  const connection = computed(() => captureEditorConnection(client, options.endpoint, options.scope))
+  const connectionKey = computed(() => formForgeSnapshot([connection.value.baseURL, connection.value.request]))
+  let active = connection.value
   let generation = 0
   let updated: FormForgeManagementForm | null = null
   const changedFields = computed(() => {
@@ -165,8 +168,8 @@ export function useFormForgeSettings(options: UseFormForgeSettingsOptions = {}) 
       if (!original.value || !formKey.value) throw new Error('Form settings must be loaded before saving')
       const patch = buildFormForgeSettingsPatch(sent, previous)
       if (!Object.keys(patch).length) return
-      const result = await client.patchForm(formKey.value, patch, {
-        endpoint, scope, ifMatch: revisionId.value, idempotencyKey: key
+      const result = await active.client.patchForm(formKey.value, patch, {
+        ...active.request, ifMatch: revisionId.value, idempotencyKey: key
       })
       if (!current()) return
       assertFormForgeConfirmation(result, revisionId.value, formKey.value)
@@ -205,18 +208,18 @@ export function useFormForgeSettings(options: UseFormForgeSettingsOptions = {}) 
       throw engine.failure.value ?? new Error('Save settings first')
     }
     if (id !== generation) return
-    const before = JSON.stringify(settings.value)
+    const before = formForgeSnapshot(settings.value)
     const requestId = identifier.trim()
-    const context = { endpoint: options.endpoint, scope: options.scope }
+    const context = connection.value
     loading.value = true
     error.value = null
 
     try {
-      const forms = await client.listForms(false, {
-        ...context,
+      const forms = await context.client.listForms(false, {
+        ...context.request,
         filters: { key: requestId }
       })
-      const managementForm = forms.find(form => form.key === requestId || form.form_uuid === requestId)
+      const managementForm = forms.find(form => form.key === requestId || form.form_uuid === requestId || form.uuid === requestId)
       if (!managementForm?.schema) throw new Error('Working definition unavailable')
       const schema = managementForm.schema
       const nextSettings = settingsFromSchema(schema)
@@ -230,9 +233,8 @@ export function useFormForgeSettings(options: UseFormForgeSettingsOptions = {}) 
       }
 
       if (id !== generation) return
-      if (before !== JSON.stringify(settings.value) || engine.saving.value) throw new Error('Settings changed during loading')
-      endpoint = context.endpoint
-      scope = context.scope
+      if (before !== formForgeSnapshot(settings.value) || engine.saving.value) throw new Error('Settings changed during loading')
+      active = context
       formKey.value = managementForm?.key ?? requestId
       revisionId.value = managementForm?.revision_id
       nextSettings.public_url = managementForm.public_url ?? nextSettings.public_url
@@ -264,6 +266,7 @@ export function useFormForgeSettings(options: UseFormForgeSettingsOptions = {}) 
 
   return {
     ...engine,
+    connectionKey,
     revisionId,
     requiresConfirmation,
     settings,

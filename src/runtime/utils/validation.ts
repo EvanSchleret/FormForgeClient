@@ -56,3 +56,12 @@ export function normalizeFormForgeValidationConfig(
     rules: nextRules
   }
 }
+
+export function isValidationConfig(value: unknown): value is FormForgeFieldValidationConfig {
+  return value !== null
+    && typeof value === 'object'
+    && !Array.isArray(value)
+    && ((value as FormForgeFieldValidationConfig).match === 'all' || (value as FormForgeFieldValidationConfig).match === 'any')
+    && Array.isArray((value as FormForgeFieldValidationConfig).rules)
+    && (value as FormForgeFieldValidationConfig).rules.every(rule => rule && typeof rule.operator === 'string')
+}

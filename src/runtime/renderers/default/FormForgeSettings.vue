@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, toRaw, watch } from '#imports'
+import { formForgeSnapshot } from '../../utils/object'
 import { useFormForgeNavigation } from '../../composables/useFormForgeNavigation'
 import FormForgeSaveStatus from './FormForgeSaveStatus.vue'
 import type { UseFormForgeSettingsOptions } from '../../composables/useFormForgeSettings'
@@ -506,13 +507,15 @@ watch(() => props.modelValue, (value) => {
   }
 
   const nextSettings = normalizeModelValue(value)
-  if (JSON.stringify(nextSettings) !== JSON.stringify(settings.value)) {
+  if (formForgeSnapshot(nextSettings) !== formForgeSnapshot(settings.value)) {
     settingsState.setSettings(nextSettings)
   }
 }, {
   immediate: true,
   deep: true
 })
+
+if (isEmbedded.value) settingsState.reset()
 
 watch(() => settings.value, (value) => {
   saveSucceeded.value = false
@@ -523,7 +526,7 @@ watch(() => settings.value, (value) => {
   deep: true
 })
 
-watch(() => [props.modelValue, props.formUuid, props.formKey, props.endpoint, props.scope] as const, () => {
+watch(() => [props.modelValue, props.formUuid, props.formKey, settingsState.connectionKey.value] as const, () => {
   if (!isEmbedded.value) {
     void loadForm()
   }

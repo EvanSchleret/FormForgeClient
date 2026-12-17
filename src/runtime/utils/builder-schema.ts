@@ -9,6 +9,7 @@ import type {
   FormForgeTemporalMode
 } from '../types'
 import { createDefaultAddressFields, resolveDefaultAnswerPlaceholder, resolveDefaultConsentLabel, resolveDefaultFieldLabel } from './defaults'
+import { isValidationConfig, normalizeFormForgeValidationConfig } from './validation'
 import { createPageLogic, ensurePageLogic } from './page-logic'
 import { isLegacyTemporalFieldType, isTemporalMode, temporalModeFromFieldType } from './temporal'
 
@@ -85,7 +86,7 @@ function normalizeTemporalField(field: FormForgeFieldSchema): void {
     ? (field.hour_cycle === 12 ? 12 : 24)
     : undefined
 
-  field.default = null
+  if (field.default === undefined) field.default = null
 }
 
 function createAddressValue(): Record<string, string | null> {
@@ -208,7 +209,7 @@ export function isFormForgeBuilderUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
 }
 
-export function sanitizeFormForgeBuilderDraft(value: FormForgeBuilderDraftShape, locale?: string): void {
+export function sanitizeFormForgeBuilderDraft(value: FormForgeBuilderDraftShape, locale?: string, existing = false): void {
   if (typeof value.uuid !== 'string' || value.uuid === '') {
     value.uuid = null
   }
@@ -247,15 +248,25 @@ export function sanitizeFormForgeBuilderDraft(value: FormForgeBuilderDraftShape,
 
   const pages = (Array.isArray(value.pages) ? value.pages : []).filter((page) => page !== undefined && page !== null) as FormForgePageSchema[]
 
-  if (pages.length === 0) {
+  if (!existing && pages.length === 0) {
     pages.push(createFormForgeBuilderPage())
   }
 
   value.pages = pages
 
+  const used = new Set(pages.flatMap(page => [
+    page.page_key, ...(Array.isArray(page.fields) ? page.fields : []).flatMap(field => [field?.field_key, field?.name])
+  ]))
+  function fallbackKey(prefix: string, index: number) {
+    let key = `${prefix}_legacy_${index + 1}`
+    while (used.has(key)) key += '_'
+    used.add(key)
+    return key
+  }
+
   for (const [pageIndex, page] of value.pages.entries()) {
     if (typeof page.page_key !== 'string' || page.page_key === '') {
-      page.page_key = createFormForgeBuilderKey('pg')
+      page.page_key = fallbackKey('pg', pageIndex)
     }
 
     if (typeof page.title !== 'string' || page.title.trim() === '') {
@@ -270,24 +281,24 @@ export function sanitizeFormForgeBuilderDraft(value: FormForgeBuilderDraftShape,
 
     const fields = (Array.isArray(page.fields) ? page.fields : []).filter((field) => field !== undefined && field !== null) as FormForgeFieldSchema[]
 
-    if (fields.length === 0) {
+    if (!existing && fields.length === 0) {
       fields.push(createFormForgeBuilderField('text', page.page_key))
     }
 
     page.fields = fields
 
-    for (const field of page.fields) {
+    for (const [fieldIndex, field] of page.fields.entries()) {
       field.page_key = page.page_key
-      field.nullable = false
-      field.disabled = false
-      field.readonly = false
+      field.nullable ??= false
+      field.disabled ??= false
+      field.readonly ??= false
 
       if (typeof field.field_key !== 'string' || field.field_key === '') {
-        field.field_key = createFormForgeBuilderKey('fk')
+        field.field_key = fallbackKey(`fk_${pageIndex + 1}`, fieldIndex)
       }
 
       if (typeof field.name !== 'string' || field.name === '') {
-        field.name = createFormForgeBuilderKey('field')
+        field.name = fallbackKey(`field_${pageIndex + 1}`, fieldIndex)
       }
 
       if (typeof field.rules !== 'object' || !Array.isArray(field.rules)) {
@@ -299,6 +310,11 @@ export function sanitizeFormForgeBuilderDraft(value: FormForgeBuilderDraftShape,
       }
 
       normalizeTemporalField(field)
+      const validation = field.meta.validation
+      if (isValidationConfig(validation) && ['text', 'textarea', 'temporal', 'address'].includes(field.type)) {
+        const mode = field.type === 'temporal' || field.type === 'address' ? field.type : 'text'
+        field.meta.validation = normalizeFormForgeValidationConfig(validation, mode) as unknown as FormForgeJsonValue
+      }
 
       if (isChoiceFieldType(field.type)) {
         if (!Array.isArray(field.options) || field.options.length === 0) {

@@ -57,3 +57,18 @@ export function pickFormForgeDataEnvelope(payload: FormForgeJsonObject): FormFor
 
   return payload
 }
+
+export function formForgeSnapshot(value: unknown): string {
+  const ordered = new WeakMap<object, object>()
+  return JSON.stringify(value, (_, item: unknown) => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) return item
+    const cached = ordered.get(item)
+    if (cached) return cached
+    const keys = Object.keys(item)
+    const result = keys.some((key, i) => i > 0 && key < keys[i - 1])
+      ? Object.fromEntries(keys.sort().map(key => [key, Reflect.get(item, key)]))
+      : item
+    ordered.set(item, result)
+    return result
+  })
+}

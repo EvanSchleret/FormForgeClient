@@ -225,3 +225,48 @@ it('replays a lost publication confirmation with its original key', async () => 
   expect(editor.isPublished.value).toBe(true)
   expect(editor.revisionId.value).toBe('r2')
 })
+
+it('persists each real edit of an initialized draft without unrelated properties', async () => {
+  const { useFormForgeBuilder } = await import('../src/runtime/composables/useFormForgeBuilder')
+  const editor = useFormForgeBuilder({ formKey: 'one', revisionId: 'r0', initial: { title: 'First' }, autosave: false })
+  patchForm.mockReset().mockImplementation(async () => ({ key: 'one', revision_id: 'r' + patchForm.mock.calls.length, has_unpublished_changes: true }))
+  const page = editor.draft.value.pages[0]
+  const commit = async (keys: string[]) => {
+    const index = patchForm.mock.calls.length
+    expect(editor.dirty.value).toBe(true)
+    await editor.flush()
+    expect(patchForm).toHaveBeenCalledTimes(index + 1)
+    const [key, patch, options] = patchForm.mock.calls[index]
+    expect(key).toBe('one')
+    expect(Object.keys(patch).sort()).toEqual(keys)
+    expect(options.ifMatch).toBe('r' + index)
+    expect(editor.dirty.value).toBe(false)
+    expect(editor.hasUnpublishedChanges.value).toBe(true)
+  }
+  editor.addField(page.page_key, 'radio')
+  await commit(['fields', 'pages'])
+  const choice = page.fields[1]
+  choice.options![0] = { label: 'One', value: 1 }
+  await commit(['fields', 'pages'])
+  choice.options!.reverse()
+  await commit(['fields', 'pages'])
+  editor.moveField(page.page_key, choice.field_key, -1)
+  await commit(['fields', 'pages'])
+  editor.removeField(page.page_key, choice.field_key)
+  await commit(['fields', 'pages'])
+  editor.addPage('file')
+  await commit(['fields', 'pages'])
+  editor.movePage(page.page_key, 1)
+  await commit(['fields', 'pages'])
+  editor.addCondition()
+  await commit(['conditions'])
+  editor.draft.value.conditions[0].when[0].value = false
+  await commit(['conditions'])
+  editor.draft.value.drafts.enabled = false
+  await commit(['drafts'])
+  editor.draft.value.response_limit = 10
+  await commit(['response_limit'])
+  editor.draft.value.response_limit = null
+  await commit(['response_limit'])
+  expect(new Set(patchForm.mock.calls.map(call => call[2].idempotencyKey)).size).toBe(patchForm.mock.calls.length)
+})

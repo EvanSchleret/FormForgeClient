@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from '#imports'
+import { computed, onScopeDispose, ref, watch } from '#imports'
 import { useFormForgeNavigation } from '../../composables/useFormForgeNavigation'
 import FormForgeSaveStatus from './FormForgeSaveStatus.vue'
 import type { FormForgeSaveStatus as SaveStatus, FormForgeSaveError } from '../../composables/useFormForgeAutosave'
@@ -17,10 +17,8 @@ import type {
   FormForgeBuilderExpose,
   UseFormForgeBuilderOptions
 } from '../../composables/useFormForgeBuilder'
-import type { FormForgeClient, FormForgeClientConfig, FormForgeFieldSchema, FormForgeFieldType, FormForgeFormSchema, FormForgePageSchema, FormForgeScope, FormForgeSettingsModel } from '../../types'
-import {
-  ensurePageLogic,
-} from '../../utils/page-logic'
+import type { FormForgeClient, FormForgeClientConfig, FormForgeFieldSchema, FormForgeFieldType, FormForgePageSchema, FormForgeScope, FormForgeSettingsModel } from '../../types'
+import { formForgeSnapshot } from '../../utils/object'
 import FormForgeBuilderBlockCard from './builder/FormForgeBuilderBlockCard.vue'
 import FormForgeSettings from './FormForgeSettings.vue'
 
@@ -107,17 +105,17 @@ const emit = defineEmits<{
 }>()
 
 const builderOptions: UseFormForgeBuilderOptions = {
-  formUuid: props.formUuid,
-  formKey: props.formKey,
-  endpoint: props.endpoint,
-  scope: props.scope,
+  get formUuid() { return props.formUuid },
+  get formKey() { return props.formKey },
+  get endpoint() { return props.endpoint },
+  get scope() { return props.scope },
   client: props.client,
   clientConfig: props.clientConfig,
   locale: props.locale,
-  revisionId: props.revisionId,
+  get revisionId() { return props.revisionId },
   get manualFields() { return props.manualFields },
   get guardUnsavedChanges() { return props.guardUnsavedChanges },
-  initial: props.modelValue,
+  get initial() { return props.modelValue },
   autosave: props.autosave,
   autosaveDelay: props.autosaveDelay,
   autoPublishOnSave: props.autoPublishOnSave
@@ -140,6 +138,7 @@ const loadFailed = ref(false)
 const editorUnavailable = computed(() => loadingRemoteForm.value || loadFailed.value)
 const isPublished = builder.isPublished
 let loadRequestId = 0
+let loadingModel: { source: string, initial: Record<string, unknown> } | undefined
 const settingsHidden = computed<boolean>(() => isFormForgeBuilderSettingsHidden(props.hideSettings, props.disableSettingsTab))
 
 const safePages = computed<FormForgePageSchema[]>(() => {
@@ -261,20 +260,6 @@ const fieldTypeItems = computed(() => FORM_FORGE_BUILDER_FIELD_TYPES.map((type) 
   icon: fieldTypeMeta.value[type].icon
 })))
 
-function normalizeLoadedPageLogic(pages: FormForgePageSchema[]): void {
-  if (!Array.isArray(pages)) {
-    return
-  }
-
-  for (const page of pages) {
-    if (page === undefined || page === null) {
-      continue
-    }
-
-    ensurePageLogic(page)
-  }
-}
-
 function syncSelectionWithDraft(pages: FormForgePageSchema[]): void {
   if (pages.length === 0) {
     selectedPageKey.value = null
@@ -331,105 +316,56 @@ function selectFieldByKey(pageKey: string, fieldKey: string): void {
   selectField(page, fieldKey)
 }
 
-function isUuidLike(value: string): boolean {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
-}
-
-function cloneValue<T>(value: T): T {
-  if (typeof structuredClone === 'function') {
-    return structuredClone(value)
-  }
-
-  return JSON.parse(JSON.stringify(value)) as T
-}
-
-function resolveLoadedFormUuid(): string | null {
-  const fromProps = typeof props.formUuid === 'string' && props.formUuid !== '' ? props.formUuid : null
-  if (fromProps !== null) {
-    return fromProps
-  }
-
-  const fromLoadKey = typeof props.loadFormKey === 'string' && isUuidLike(props.loadFormKey)
-    ? props.loadFormKey
-    : null
-
-  if (fromLoadKey !== null) {
-    return fromLoadKey
-  }
-
-  return typeof draft.value?.uuid === 'string' && draft.value.uuid !== '' ? draft.value.uuid : null
-}
-
-function applyLoadedForm(schema: FormForgeFormSchema, hasAccessCode?: boolean): void {
-  const nextUuid = resolveLoadedFormUuid()
-
-  draft.value = {
-    uuid: nextUuid,
-    key: schema.key,
-    schema_version: schema.schema_version ?? 1,
-    title: schema.title,
-    publish_at: schema.publish_at ?? null,
-    pause_at: schema.pause_at ?? null,
-    response_limit: schema.response_limit ?? null,
-    submission_code_required: schema.submission_code_required === true,
-    submission_code: null,
-    access_code_required: hasAccessCode,
-    access_code: null,
-    has_access_code: hasAccessCode,
-    public_url: schema.public_url ?? null,
-    category: schema.category ?? null,
-    pages: cloneValue(schema.pages),
-    conditions: cloneValue(schema.conditions),
-    drafts: cloneValue(schema.drafts),
-    api: cloneValue(schema.api ?? {})
-  }
-
-  normalizeLoadedPageLogic(draft.value.pages)
-
-  isPublished.value = schema.is_published === true
+function externalIdentifier() {
+  return props.formKey ?? props.formUuid ?? props.modelValue?.key ?? props.modelValue?.uuid ?? undefined
 }
 
 async function loadFormIntoBuilder(key?: string, version?: string, routeKey?: string): Promise<void> {
   const requestId = ++loadRequestId
-  loadingRemoteForm.value = true
-
   try {
     if ((builder.dirty.value || saving.value || publishing.value) && !await builder.canLeave()) return
     if (requestId !== loadRequestId) return
-    const before = JSON.stringify(draft.value)
+    loadingRemoteForm.value = true
+    if (loadingModel?.source !== sourceKey.value) {
+      loadingModel = { source: sourceKey.value, initial: JSON.parse(formForgeSnapshot(props.modelValue ?? {})) }
+    }
+    const source = builder.connection.value
+    const before = formForgeSnapshot(draft.value)
     if (!key && routeKey) {
-      const routes = await builder.client.listFormRoute(routeKey, {
-        endpoint: props.endpoint, scope: props.scope, locale: props.locale
+      const routes = await source.client.listFormRoute(routeKey, {
+        ...source.request, locale: props.locale
       })
       if (requestId !== loadRequestId) return
       key = routes[0]?.key
     }
     if (!key) throw new Error(t('builder.error.loadForm'))
-    const forms = await builder.client.listForms(false, {
-      endpoint: props.endpoint, scope: props.scope, filters: { key }
+    const forms = await source.client.listForms(false, {
+      ...source.request, filters: { key }
     })
     const managementForm = forms.find(form => form.key === key || form.form_uuid === key || form.uuid === key)
     if (!managementForm?.schema) throw new Error(t('builder.error.loadForm'))
 
     if (version && version !== managementForm.version) throw new Error(t('builder.error.loadForm'))
-    const schema = managementForm.schema
 
     if (requestId !== loadRequestId) {
       return
     }
 
-    if (builder.dirty.value || saving.value || publishing.value || before !== JSON.stringify(draft.value)) {
+    if (builder.dirty.value || saving.value || publishing.value || before !== formForgeSnapshot(draft.value)) {
       throw new Error(t('builder.error.loadForm'))
     }
-    builderOptions.endpoint = props.endpoint
-    builderOptions.scope = props.scope
-    applyLoadedForm(schema, managementForm.has_access_code)
-    builder.hydrate(managementForm)
+    const model = props.modelValue
+    const initial = loadingModel.initial
+    const edits = sourceKey.value === activeSource && model && (!model.key || model.key === managementForm.key) && (!model.uuid || [managementForm.uuid, managementForm.form_uuid].includes(model.uuid))
+      ? Object.entries(model).filter(([name, value]) => name !== 'uuid' && name !== 'key' && formForgeSnapshot(value) !== formForgeSnapshot(initial[name]))
+      : []
+    builder.hydrate(managementForm, source)
+    loadingModel = undefined
+    if (edits.length) builder.applyExternal(Object.fromEntries(edits))
+    activeSource = sourceKey.value
+    activeModel = props.modelValue
+    activeRevision = props.revisionId
     loadFailed.value = false
-
-    nextTick(() => {
-      syncSelectionWithDraft(safePages.value)
-    })
   } catch (caughtError) {
     if (requestId !== loadRequestId) return
     loadFailed.value = !builder.dirty.value
@@ -601,29 +537,11 @@ function duplicateField(page: FormForgePageSchema, fieldKey: string): void {
   builder.normalizeFieldLocations()
 }
 
-watch(() => props.modelValue, (value) => {
-  if (value === draft.value) return
-  if (value === null || value === undefined || typeof value !== 'object') {
-    isPublished.value = props.defaultPublished
-    return
-  }
-
-  const candidate = value as Record<string, unknown>
-  if (candidate.is_published === true) {
-    isPublished.value = true
-    return
-  }
-
-  if (candidate.is_published === false) {
-    isPublished.value = false
-    return
-  }
-
-  isPublished.value = props.defaultPublished
-}, {
-  immediate: true,
-  deep: false
-})
+function syncPublication() {
+  const model = props.modelValue as Record<string, unknown> | undefined
+  isPublished.value = typeof model?.is_published === 'boolean' ? model.is_published : props.defaultPublished
+}
+syncPublication()
 
 watch(() => props.defaultPublished, (value) => {
   if (typeof props.modelValue === 'object' && props.modelValue !== null && 'is_published' in props.modelValue) {
@@ -634,7 +552,7 @@ watch(() => props.defaultPublished, (value) => {
 })
 
 watch(() => draft.value, (value) => {
-  emit('update:modelValue', value)
+  if (activeSource === sourceKey.value && !loadingRemoteForm.value) emit('update:modelValue', value)
 }, {
   deep: true
 })
@@ -660,15 +578,51 @@ watch(() => props.autoPublishOnSave, (value) => {
   immediate: true
 })
 
-watch(() => [props.loadFormKey, props.loadFormVersion, props.formRouteKey, props.endpoint, props.scope] as const, ([key, version, routeKey]) => {
-  if (!key && !routeKey) {
-    loadRequestId++
-    loadFailed.value = false
-    loadingRemoteForm.value = false
+const sourceKey = computed(() => formForgeSnapshot([
+  props.loadFormKey, props.loadFormVersion, props.formRouteKey, builder.connectionKey.value,
+  props.formKey, props.formUuid, props.revisionId
+]))
+let activeSource = sourceKey.value
+let activeModel = props.modelValue
+let activeRevision = props.revisionId
+watch(sourceKey, async (source, previous) => {
+  if (props.loadFormKey || props.formRouteKey) {
+    await loadFormIntoBuilder(props.loadFormKey, props.loadFormVersion, props.formRouteKey)
     return
   }
-  void loadFormIntoBuilder(key, version, routeKey)
+  const identifier = externalIdentifier()
+  if (previous !== undefined && identifier && (props.modelValue === activeModel || props.revisionId === activeRevision)) {
+    await loadFormIntoBuilder(identifier)
+    return
+  }
+  const id = ++loadRequestId
+  if (previous !== undefined) {
+    if ((builder.dirty.value || saving.value || publishing.value) && !await builder.canLeave()) return
+    if (id !== loadRequestId) return
+    syncPublication()
+    builder.resetExternal()
+  }
+  activeSource = source
+  activeModel = props.modelValue
+  activeRevision = props.revisionId
+  loadingModel = undefined
+  loadFailed.value = false
+  loadingRemoteForm.value = false
 }, { immediate: true })
+
+watch(() => props.modelValue, async (value) => {
+  if (!value || loadingRemoteForm.value || sourceKey.value !== activeSource) return
+  activeModel = value
+  if (value === draft.value) return
+  if ((value.key && value.key !== draft.value.key) || (value.uuid && value.uuid !== draft.value.uuid)) {
+    if (props.loadFormKey || props.formRouteKey) return
+    await loadFormIntoBuilder(value.key ?? value.uuid ?? undefined)
+    return
+  }
+  builder.applyExternal(value)
+}, { deep: true })
+
+onScopeDispose(() => { loadRequestId++ })
 
 watch(() => safePages.value, (pages) => {
   syncSelectionWithDraft(pages)
@@ -715,7 +669,7 @@ const builderExpose = {
   },
   async retry() {
     if (loadFailed.value) {
-      await loadFormIntoBuilder(props.loadFormKey, props.loadFormVersion, props.formRouteKey)
+      await loadFormIntoBuilder(props.loadFormKey ?? (props.formRouteKey ? undefined : externalIdentifier()), props.loadFormVersion, props.formRouteKey)
       ensureLoaded()
       return
     }

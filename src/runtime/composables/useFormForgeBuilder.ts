@@ -1,3 +1,6 @@
+import { captureEditorConnection } from '../api/client'
+import { buildPagesFromFlatFields } from '../utils/schema'
+import { formForgeSnapshot } from '../utils/object'
 import { assertFormForgeConfirmation } from '../utils/management-confirmation'
 import { computed, ref, toRaw } from '#imports'
 import { useFormForgeAutosave, type FormForgePersistenceExpose } from './useFormForgeAutosave'
@@ -21,6 +24,7 @@ import type {
   FormForgeDraftSettings,
   FormForgeFieldSchema,
   FormForgeFieldType,
+  FormForgeFormSchema,
   FormForgeJsonObject,
   FormForgeManagementCreateInput,
   FormForgeManagementForm,
@@ -196,42 +200,62 @@ export function useFormForgeBuilder(options: UseFormForgeBuilderOptions = {}) {
   const autoPublishOnSave = ref<boolean>(options.autoPublishOnSave ?? false)
   const loading = ref<boolean>(false)
   const publishing = ref(false)
-  const isPublished = ref(false)
-  const unpublished = ref(false)
+  const initialStatus = options.initial as FormForgeManagementForm | undefined
+  const isPublished = ref(initialStatus?.is_published ?? false)
+  const unpublished = ref(initialStatus?.has_unpublished_changes ?? false)
   const revisionId = ref(options.revisionId)
   let context = 0
 
-  const defaultPage = createFormForgeBuilderPage('text', locale)
+  const connection = computed(() => captureEditorConnection(client, options.endpoint, options.scope))
+  let active = connection.value
+  const connectionKey = computed(() => formForgeSnapshot([connection.value.baseURL, connection.value.request]))
 
-  const keyFromOptions = options.formKey ?? options.initial?.key ?? null
-  const uuidFromOptions = options.formUuid ?? options.initial?.uuid ?? null
-
-  const initialDraft: FormForgeBuilderDraft = {
-    uuid: uuidFromOptions ?? (typeof keyFromOptions === 'string' && isFormForgeBuilderUuid(keyFromOptions) ? keyFromOptions : null),
-    key: typeof keyFromOptions === 'string' && !isFormForgeBuilderUuid(keyFromOptions) ? keyFromOptions : options.initial?.key ?? null,
-    schema_version: options.initial?.schema_version ?? 2,
-    title: options.initial?.title ?? '',
-    publish_at: options.initial?.publish_at ?? null,
-    pause_at: options.initial?.pause_at ?? null,
-    response_limit: options.initial?.response_limit ?? null,
-    submission_code_required: options.initial?.submission_code_required ?? false,
-    submission_code: options.initial?.submission_code ?? null,
-    access_code_required: options.initial?.access_code_required,
-    access_code: options.initial?.access_code ?? null,
-    has_access_code: options.initial?.has_access_code,
-    public_url: options.initial?.public_url ?? null,
-    category: options.initial?.category ?? null,
-    pages: options.initial?.pages ?? [defaultPage],
-    conditions: options.initial?.conditions ?? [],
-    drafts: options.initial?.drafts ?? {
-      enabled: true
-    },
-    api: options.initial?.api ?? {}
+  function prepare(input: Partial<FormForgeBuilderDraft> = {}, existing = false): FormForgeBuilderDraft {
+    const value = JSON.parse(JSON.stringify(input)) as Partial<FormForgeBuilderDraft>
+    const model: FormForgeBuilderDraft = {
+      uuid: value.uuid ?? null,
+      key: value.key ?? null,
+      schema_version: value.schema_version ?? 2,
+      title: value.title ?? '',
+      publish_at: value.publish_at ?? null,
+      pause_at: value.pause_at ?? null,
+      response_limit: value.response_limit ?? null,
+      submission_code_required: value.submission_code_required ?? false,
+      submission_code: value.submission_code ?? null,
+      access_code_required: value.access_code_required,
+      access_code: value.access_code ?? null,
+      has_access_code: value.has_access_code,
+      public_url: value.public_url ?? null,
+      category: value.category ?? null,
+      pages: value.pages ?? [createFormForgeBuilderPage('text', locale)],
+      conditions: value.conditions ?? [],
+      drafts: value.drafts ?? { enabled: true },
+      api: value.api ?? {}
+    }
+    sanitizeFormForgeBuilderDraft(model, locale, existing)
+    return model
   }
 
-  sanitizeFormForgeBuilderDraft(initialDraft, locale)
+  function externalDraft() {
+    const key = options.formKey ?? options.initial?.key ?? null
+    const uuid = options.formUuid ?? options.initial?.uuid ?? null
+    return prepare({
+      ...options.initial,
+      uuid: uuid ?? (key && isFormForgeBuilderUuid(key) ? key : null),
+      key: key && !isFormForgeBuilderUuid(key) ? key : options.initial?.key
+    }, Boolean(options.revisionId))
+  }
 
-  const draft = ref(initialDraft as unknown) as { value: FormForgeBuilderDraft }
+  function fromSchema(schema: FormForgeFormSchema, form: FormForgeManagementForm) {
+    const pages = schema.pages?.length ? schema.pages : buildPagesFromFlatFields(schema.fields ?? [])
+    return prepare({
+      ...schema, pages, schema_version: schema.schema_version ?? 1,
+      uuid: extractFormUuid(form), access_code_required: form.has_access_code,
+      has_access_code: form.has_access_code, access_code: null, submission_code: null
+    }, true)
+  }
+
+  const draft = ref(externalDraft() as unknown) as { value: FormForgeBuilderDraft }
 
   const publishable = computed<boolean>(() => {
     const pages = draft.value.pages as FormForgePageSchema[]
@@ -297,12 +321,22 @@ export function useFormForgeBuilder(options: UseFormForgeBuilderOptions = {}) {
     return input
   }
 
+  let identity = { key: draft.value.key, uuid: draft.value.uuid }
+
+  function mutationIdentifier() {
+    if (identity.key !== draft.value.key || identity.uuid !== draft.value.uuid) {
+      throw new Error('Form identity changed without loading a new definition')
+    }
+    return identity.key ?? resolveMutationIdentifier(draft.value)
+  }
+
   function metadata(form: FormForgeManagementForm) {
     revisionId.value = form.revision_id
     isPublished.value = form.is_published ?? isPublished.value
     unpublished.value = form.has_unpublished_changes ?? !isPublished.value
     draft.value.uuid = extractFormUuid(form) ?? draft.value.uuid
     draft.value.key = extractFormKey(form) ?? draft.value.key
+    identity = { key: draft.value.key, uuid: draft.value.uuid }
     draft.value.public_url = form.public_url ?? draft.value.public_url
     draft.value.has_access_code = form.has_access_code ?? draft.value.access_code_required === true
   }
@@ -316,11 +350,11 @@ export function useFormForgeBuilder(options: UseFormForgeBuilderOptions = {}) {
     enabled: () => autosaveEnabled.value && !restoring.value,
     guard: () => options.guardUnsavedChanges === true,
     delay: () => autosaveDelay.value,
-    allowAutomatic: () => !requiresConfirmation.value,
+    allowAutomatic: (): boolean => !requiresConfirmation.value,
     async persist(input, previous, key, current) {
       if (restoring.value) throw new Error('Restore in progress')
       if (!input.title.trim()) throw new Error('Title is required to save')
-      const identifier = draft.value.key ?? resolveMutationIdentifier(draft.value)
+      const identifier = mutationIdentifier()
       if (attempt?.key !== key) {
         attempt = {
           key,
@@ -329,14 +363,14 @@ export function useFormForgeBuilder(options: UseFormForgeBuilderOptions = {}) {
         }
       }
       const { autoPublish, idempotencyKey } = attempt
-      const request = { endpoint: options.endpoint, scope: options.scope, ifMatch: revisionId.value, idempotencyKey }
+      const request = { ...active.request, ifMatch: revisionId.value, idempotencyKey }
       const patch: FormForgeManagementPatchInput = hydrated
-        ? Object.fromEntries(Object.entries(input).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(previous[field as keyof typeof previous])))
+        ? Object.fromEntries(Object.entries(input).filter(([field, value]) => formForgeSnapshot(value) !== formForgeSnapshot(previous[field as keyof typeof previous])))
         : { ...input }
       manual = undefined
       const result = identifier
-        ? await client.patchForm(identifier, autoPublish ? { ...patch, auto_publish: true } : patch, request)
-        : await client.createForm(autoPublish ? { ...input, auto_publish: true } : input, request)
+        ? await active.client.patchForm(identifier, autoPublish ? { ...patch, auto_publish: true } : patch, request)
+        : await active.client.createForm(autoPublish ? { ...input, auto_publish: true } : input, request)
       if (!current()) return
       assertFormForgeConfirmation(result, request.ifMatch, identifier)
       attempt = undefined
@@ -349,20 +383,36 @@ export function useFormForgeBuilder(options: UseFormForgeBuilderOptions = {}) {
     }
   })
   const manualFields = computed(() => options.manualFields ?? ['access_code', 'access_code_required', 'submission_code', 'submission_code_required', 'api'])
+  const savedInput = computed(() => JSON.parse(engine.baseline.value) as FormForgeManagementCreateInput)
   const requiresConfirmation = computed(() => {
-    const previous = JSON.parse(engine.baseline.value) as FormForgeManagementCreateInput
+    const previous = savedInput.value
     const input = toManagementInput()
-    return manualFields.value.some(field => JSON.stringify(input[field as keyof typeof input]) !== JSON.stringify(previous[field as keyof typeof previous]))
+    return manualFields.value.some(field => formForgeSnapshot(input[field as keyof typeof input]) !== formForgeSnapshot(previous[field as keyof typeof previous]))
   })
   const hasUnpublishedChanges = computed(() => unpublished.value || engine.dirty.value)
 
-  function hydrate(form: FormForgeManagementForm) {
+  function hydrate(form: FormForgeManagementForm, source = active) {
+    if (form.schema) {
+      draft.value = fromSchema(form.schema, form)
+      isPublished.value = form.is_published ?? form.schema.is_published ?? false
+    }
+    active = source
     context++
     attempt = manual = undefined
     publicationAttempt = undefined
     metadata(form)
     hydrated = true
     engine.reset()
+  }
+
+  function resetExternal() {
+    draft.value = externalDraft()
+    const model = options.initial as FormForgeManagementForm | undefined
+    hydrate({
+      revision_id: options.revisionId, is_published: model?.is_published,
+      has_unpublished_changes: model?.has_unpublished_changes
+    }, connection.value)
+    hydrated = Boolean(options.revisionId)
   }
 
   async function save(value: FormForgeBuilderSaveOptions | string = {}) {
@@ -386,13 +436,13 @@ export function useFormForgeBuilder(options: UseFormForgeBuilderOptions = {}) {
     publishing.value = true
     const id = context
     operation = engine.run(async () => {
-      const identifier = draft.value.key ?? resolveMutationIdentifier(draft.value)
+      const identifier = mutationIdentifier()
       if (!identifier || (publish && !publishable.value)) throw new Error('Form is not publishable')
       if (publicationAttempt?.target !== publish || publicationAttempt.revision !== revisionId.value || idempotencyKey) {
         publicationAttempt = { target: publish, revision: revisionId.value, key: idempotencyKey ?? globalThis.crypto.randomUUID() }
       }
-      const request = { endpoint: options.endpoint, scope: options.scope, ifMatch: revisionId.value, idempotencyKey: publicationAttempt.key }
-      const result = publish ? await client.publishForm(identifier, request) : await client.unpublishForm(identifier, request)
+      const request = { ...active.request, ifMatch: revisionId.value, idempotencyKey: publicationAttempt.key }
+      const result = publish ? await active.client.publishForm(identifier, request) : await active.client.unpublishForm(identifier, request)
       if (context !== id) throw new Error('Editor context changed')
       assertFormForgeConfirmation(result, request.ifMatch, identifier)
       if (result.is_published !== publish) throw new Error('Publication state was not confirmed')
@@ -406,31 +456,24 @@ export function useFormForgeBuilder(options: UseFormForgeBuilderOptions = {}) {
   }
 
   async function restoreVersion(version?: string) {
-    const identifier = draft.value.key ?? resolveMutationIdentifier(draft.value)
+    const identifier = mutationIdentifier()
     if (version !== undefined && !version.trim()) throw new Error('Missing restore version')
     if (!identifier || publishing.value || engine.saving.value) throw new Error('Editor unavailable')
     const id = context
-    const before = JSON.stringify(toManagementInput())
+    const before = formForgeSnapshot(toManagementInput())
     publishing.value = true
     restoring.value = true
     engine.clearAutosave()
     try {
-      const result = await client.patchForm(identifier, version ? { restore_version: version } : { discard_changes: true },
-        { endpoint: options.endpoint, scope: options.scope, ifMatch: revisionId.value, idempotencyKey: globalThis.crypto.randomUUID() })
+      const result = await active.client.patchForm(identifier, version ? { restore_version: version } : { discard_changes: true },
+        { ...active.request, ifMatch: revisionId.value, idempotencyKey: globalThis.crypto.randomUUID() })
       if (id !== context) throw new Error('Editor changed during restore')
-      if (before !== JSON.stringify(toManagementInput())) {
+      if (before !== formForgeSnapshot(toManagementInput())) {
         throw { status: 409, code: 'conflict', message: 'Editor changed during restore' }
       }
       assertFormForgeConfirmation(result, revisionId.value, identifier)
       const schema = result.schema
       if (!schema) throw new Error('Missing restored schema')
-      Object.assign(draft.value, {
-        title: schema.title, category: schema.category ?? null, pages: schema.pages, conditions: schema.conditions,
-        api: schema.api ?? {}, drafts: schema.drafts, publish_at: schema.publish_at ?? null,
-        pause_at: schema.pause_at ?? null, response_limit: schema.response_limit ?? null,
-        access_code: null, submission_code: null, access_code_required: result.has_access_code,
-        submission_code_required: schema.submission_code_required === true
-      })
       hydrate(result)
     } catch (reason) {
       if (id === context) engine.report(reason)
@@ -694,6 +737,13 @@ export function useFormForgeBuilder(options: UseFormForgeBuilderOptions = {}) {
     hasUnpublishedChanges,
     revisionId,
     hydrate,
+    resetExternal,
+    applyExternal(value: Partial<FormForgeBuilderDraft>) {
+      const next = prepare({ ...draft.value, ...value }, hydrated)
+      if (formForgeSnapshot(next) !== formForgeSnapshot(draft.value)) draft.value = next
+    },
+    connection,
+    connectionKey,
     restoreVersion: async (version: string) => {
       if (!version?.trim()) throw new Error('Missing restore version')
       await restoreVersion(version)
