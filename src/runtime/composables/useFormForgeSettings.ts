@@ -1,3 +1,5 @@
+import { assertFormForgeConfirmation } from '../utils/management-confirmation'
+import { useFormForgeAutosave } from './useFormForgeAutosave'
 import { computed, ref, toRaw } from '#imports'
 import { useFormForgeClient } from './useFormForgeClient'
 import type {
@@ -11,6 +13,10 @@ import type {
 } from '../types'
 
 export interface UseFormForgeSettingsOptions {
+  autosave?: boolean
+  autosaveDelay?: number
+  guardUnsavedChanges?: boolean
+  manualFields?: (keyof FormForgeManagementPatchInput)[]
   formUuid?: string
   formKey?: string
   endpoint?: string
@@ -129,9 +135,11 @@ export function useFormForgeSettings(options: UseFormForgeSettingsOptions = {}) 
   const original = ref<FormForgeSettingsModel | null>(null)
   const formKey = ref<string | null>(options.formKey ?? options.formUuid ?? null)
   const loading = ref<boolean>(false)
-  const saving = ref<boolean>(false)
-  const error = ref<string | null>(null)
-  const lastSavedAt = ref<string | null>(null)
+  const revisionId = ref<string>()
+  let endpoint = options.endpoint
+  let scope = options.scope
+  let generation = 0
+  let updated: FormForgeManagementForm | null = null
   const changedFields = computed(() => {
     const baseline = original.value
     if (baseline === null) {
@@ -139,11 +147,46 @@ export function useFormForgeSettings(options: UseFormForgeSettingsOptions = {}) 
     }
 
     return buildFormForgeSettingsPatch(
-      toRaw(settings.value) as unknown as FormForgeSettingsModel,
+      settings.value as unknown as FormForgeSettingsModel,
       toRaw(baseline) as unknown as FormForgeSettingsModel
     )
   })
   const hasChanges = computed<boolean>(() => Object.keys(changedFields.value).length > 0)
+
+  const manual = computed(() => options.manualFields ?? ['access_code', 'access_code_required', 'submission_code', 'submission_code_required', 'api'])
+  const requiresConfirmation = computed(() => manual.value.some(field => field in changedFields.value))
+  const engine = useFormForgeAutosave<FormForgeSettingsModel>({
+    read: () => settings.value as unknown as FormForgeSettingsModel,
+    enabled: () => Boolean(options.autosave && original.value && !loading.value),
+    delay: () => options.autosaveDelay ?? 1200,
+    guard: () => options.guardUnsavedChanges === true,
+    allowAutomatic: () => !requiresConfirmation.value,
+    async persist(sent, previous, key, current) {
+      if (!original.value || !formKey.value) throw new Error('Form settings must be loaded before saving')
+      const patch = buildFormForgeSettingsPatch(sent, previous)
+      if (!Object.keys(patch).length) return
+      const result = await client.patchForm(formKey.value, patch, {
+        endpoint, scope, ifMatch: revisionId.value, idempotencyKey: key
+      })
+      if (!current()) return
+      assertFormForgeConfirmation(result, revisionId.value, formKey.value)
+      updated = result
+      revisionId.value = result.revision_id
+      const confirmed = {
+        public_url: result.public_url ?? sent.public_url,
+        has_submission_code: result.has_submission_code ?? sent.submission_code_required,
+        has_access_code: result.has_access_code ?? sent.access_code_required,
+        submission_code: '',
+        access_code: ''
+      }
+      for (const [field, value] of Object.entries(confirmed)) {
+        if (Reflect.get(settings.value, field) === Reflect.get(sent, field)) Reflect.set(settings.value, field, value)
+      }
+      Object.assign(sent, confirmed)
+      original.value = cloneValue(sent)
+    }
+  })
+  const { error } = engine
 
   function setSettings(value: FormForgeSettingsModel): void {
     settings.value = cloneValue(value)
@@ -155,29 +198,27 @@ export function useFormForgeSettings(options: UseFormForgeSettingsOptions = {}) 
       return
     }
 
+    const id = ++generation
+    if (original.value && !await engine.canLeave()) {
+      if (id !== generation) return
+      loading.value = false
+      throw engine.failure.value ?? new Error('Save settings first')
+    }
+    if (id !== generation) return
+    const before = JSON.stringify(settings.value)
     const requestId = identifier.trim()
-    formKey.value = requestId
+    const context = { endpoint: options.endpoint, scope: options.scope }
     loading.value = true
     error.value = null
 
     try {
-      let managementForm: FormForgeManagementForm | undefined
-      try {
-        const forms = await client.listForms(false, {
-          endpoint: options.endpoint,
-          scope: options.scope,
-          filters: { key: requestId }
-        })
-        managementForm = forms.find(form => form.key === requestId || form.form_uuid === requestId)
-      } catch {
-        managementForm = undefined
-      }
-
-      const schema = managementForm?.schema ?? await client.getForm(requestId, {
-        endpoint: options.endpoint,
-        scope: options.scope,
-        locale: options.locale
+      const forms = await client.listForms(false, {
+        ...context,
+        filters: { key: requestId }
       })
+      const managementForm = forms.find(form => form.key === requestId || form.form_uuid === requestId)
+      if (!managementForm?.schema) throw new Error('Working definition unavailable')
+      const schema = managementForm.schema
       const nextSettings = settingsFromSchema(schema)
 
       if (typeof managementForm?.has_submission_code === 'boolean') {
@@ -188,13 +229,22 @@ export function useFormForgeSettings(options: UseFormForgeSettingsOptions = {}) 
         nextSettings.access_code_required = managementForm.has_access_code
       }
 
+      if (id !== generation) return
+      if (before !== JSON.stringify(settings.value) || engine.saving.value) throw new Error('Settings changed during loading')
+      endpoint = context.endpoint
+      scope = context.scope
+      formKey.value = managementForm?.key ?? requestId
+      revisionId.value = managementForm?.revision_id
+      nextSettings.public_url = managementForm.public_url ?? nextSettings.public_url
       setSettings(nextSettings)
+      engine.reset()
       original.value = cloneValue(nextSettings)
     } catch (caughtError) {
+      if (id !== generation) return
       error.value = caughtError instanceof Error ? caughtError.message : 'Failed to load form settings'
       throw caughtError
     } finally {
-      loading.value = false
+      if (id === generation) loading.value = false
     }
   }
 
@@ -207,57 +257,19 @@ export function useFormForgeSettings(options: UseFormForgeSettingsOptions = {}) 
       throw new Error('Form settings must be loaded before saving')
     }
 
-    const patch = buildFormForgeSettingsPatch(
-      toRaw(settings.value) as unknown as FormForgeSettingsModel,
-      toRaw(original.value) as unknown as FormForgeSettingsModel
-    )
-    if (Object.keys(patch).length === 0) {
-      return null
-    }
-
-    saving.value = true
-    error.value = null
-
-    try {
-      const updated = await client.patchForm(formKey.value, patch, {
-        endpoint: options.endpoint,
-        scope: options.scope
-      })
-      const nextSettings = cloneValue(toRaw(settings.value) as unknown as FormForgeSettingsModel)
-
-      nextSettings.public_url = typeof updated.public_url === 'string' || updated.public_url === null
-        ? updated.public_url
-        : nextSettings.public_url
-      nextSettings.has_submission_code = typeof updated.has_submission_code === 'boolean'
-        ? updated.has_submission_code
-        : nextSettings.submission_code_required
-      nextSettings.submission_code = ''
-      nextSettings.has_access_code = typeof updated.has_access_code === 'boolean'
-        ? updated.has_access_code
-        : nextSettings.access_code_required
-      nextSettings.access_code_required = nextSettings.has_access_code
-      nextSettings.access_code = ''
-      setSettings(nextSettings)
-      original.value = cloneValue(nextSettings)
-      lastSavedAt.value = new Date().toISOString()
-
-      return updated
-    } catch (caughtError) {
-      error.value = caughtError instanceof Error ? caughtError.message : 'Failed to save form settings'
-      throw caughtError
-    } finally {
-      saving.value = false
-    }
+    updated = null
+    await engine.flush()
+    return updated
   }
 
   return {
+    ...engine,
+    revisionId,
+    requiresConfirmation,
     settings,
     original,
     formKey,
     loading,
-    saving,
-    error,
-    lastSavedAt,
     changedFields,
     hasChanges,
     setSettings,

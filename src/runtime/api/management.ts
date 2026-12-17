@@ -13,6 +13,7 @@ import { normalizeFormForgeCategory } from '../utils/category'
 import { resolveEndpointPath, type FormForgeRequestOptions } from './request'
 
 export interface FormForgeMutationOptions extends FormForgeRequestOptions {
+  ifMatch?: string
   idempotencyKey?: string
 }
 
@@ -91,12 +92,9 @@ function normalizeFormsList(payload: FormForgeJsonObject): FormForgeManagementFo
 }
 
 function withMutationHeaders(options: FormForgeMutationOptions = {}): Record<string, string> {
-  if (options.idempotencyKey === undefined || options.idempotencyKey === '') {
-    return {}
-  }
-
   return {
-    'Idempotency-Key': options.idempotencyKey
+    ...(options.ifMatch ? { 'If-Match': `"${options.ifMatch}"` } : {}),
+    ...(options.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {})
   }
 }
 
@@ -131,6 +129,7 @@ export async function createFormForgeForm(
     path: resolveEndpointPath(options.endpoint, '/forms', {}, options.scope),
     method: 'POST',
     headers: withMutationHeaders(options),
+    sensitive: 'access_code' in input || 'submission_code' in input,
     json: toManagementMutationPayload(input)
   })
 
@@ -171,6 +170,18 @@ export async function fetchFormForgeFormRoute(
   return normalizeFormsList(response.data)
 }
 
+export async function fetchFormForgePublished(
+  http: FormForgeHttpAdapter,
+  key: string,
+  options: FormForgeRequestOptions = {}
+): Promise<FormForgeManagementForm> {
+  const response = await http<FormForgeJsonObject>({
+    path: resolveEndpointPath(options.endpoint, `/forms/${key}/published`, { key }, options.scope),
+    method: 'GET'
+  })
+  return normalizeManagementForm(pickFormForgeDataEnvelope(response.data)) ?? {}
+}
+
 export async function patchFormForgeForm(
   http: FormForgeHttpAdapter,
   key: string,
@@ -183,6 +194,7 @@ export async function patchFormForgeForm(
     }, options.scope),
     method: 'PATCH',
     headers: withMutationHeaders(options),
+    sensitive: 'access_code' in input || 'submission_code' in input,
     json: toManagementMutationPayload(input)
   })
 
@@ -272,6 +284,7 @@ export async function fetchFormForgeRevisions(
     const isPublished: boolean = typeof item.is_published === 'boolean' ? item.is_published : false
 
     revisions.push({
+      is_workspace: item.is_workspace === true,
       revision_id: revisionId,
       version_number: versionNumber,
       is_published: isPublished,
@@ -303,7 +316,16 @@ export async function fetchFormForgeDiff(
   const changesValue = dataEnvelope.changes
 
   const changes: FormForgeJsonObject[] = []
-  if (Array.isArray(changesValue)) {
+  if (isFormForgeJsonObject(changesValue)) {
+    for (const kind of ['added', 'removed', 'changed']) {
+      const group = changesValue[kind]
+      if (Array.isArray(group)) {
+        for (const item of group) {
+          if (isFormForgeJsonObject(item)) changes.push({ ...item, kind })
+        }
+      }
+    }
+  } else if (Array.isArray(changesValue)) {
     for (const item of changesValue) {
       if (isFormForgeJsonObject(item)) {
         changes.push(item)

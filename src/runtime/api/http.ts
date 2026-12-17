@@ -214,7 +214,9 @@ export function createFormForgeHttpAdapter(config: FormForgeClientConfig = {}): 
       throw normalizeNetworkFormForgeError('Network request failed')
     }
 
-    const payload: FormForgeJsonObject | null = await parseResponsePayload(response)
+    const payload = await parseResponsePayload(response).catch(() => {
+      throw normalizeNetworkFormForgeError('Incomplete response')
+    })
 
     if (!response.ok) {
       throw normalizeFormForgeClientError(response.status, payload)

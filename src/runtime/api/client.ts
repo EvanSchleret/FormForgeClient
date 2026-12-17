@@ -35,7 +35,7 @@ import type {
 import { createFormForgeHttpAdapter } from './http'
 import { createFormForgeAccessChallenge, fetchFormForgeAccessStatus, verifyFormForgeAccessChallenge } from './access'
 import { deleteCurrentFormForgeDraft, fetchCurrentFormForgeDraft, saveFormForgeDraft } from './drafts'
-import { fetchFormForgeDiff, fetchFormForgeFormRoute, fetchFormForgeForms, fetchFormForgeRevisions, createFormForgeForm, deleteFormForgeForm, patchFormForgeForm, publishFormForgeForm, type FormForgeManagementRequestOptions, type FormForgeMutationOptions, unpublishFormForgeForm } from './management'
+import { fetchFormForgePublished, fetchFormForgeDiff, fetchFormForgeFormRoute, fetchFormForgeForms, fetchFormForgeRevisions, createFormForgeForm, deleteFormForgeForm, patchFormForgeForm, publishFormForgeForm, type FormForgeManagementRequestOptions, type FormForgeMutationOptions, unpublishFormForgeForm } from './management'
 import { createFormForgeCategory, deleteFormForgeCategory, fetchFormForgeCategories, fetchFormForgeCategory, fetchFormForgeCategoryRoute, patchFormForgeCategory } from './categories'
 import { fetchFormForgeSchema, fetchFormForgeSchemaVersion, fetchFormForgeSchemaVersions, resolveFormForgeSchema } from './schema'
 import { deleteFormForgeResponse, fetchFormForgeResponse, fetchFormForgeResponses } from './responses'
@@ -85,6 +85,7 @@ export interface FormForgeClient {
   listForms(includeDeleted?: boolean, options?: FormForgeManagementRequestOptions): Promise<FormForgeManagementForm[]>
   listFormRoute(routeKey: string, options?: FormForgeManagementRequestOptions): Promise<FormForgeManagementForm[]>
   createForm(input: FormForgeManagementCreateInput, options?: FormForgeMutationOptions): Promise<FormForgeManagementForm>
+  getPublishedForm(key: string, options?: FormForgeRequestOptions): Promise<FormForgeManagementForm>
   patchForm(key: string, input: FormForgeManagementPatchInput, options?: FormForgeMutationOptions): Promise<FormForgeManagementForm>
   publishForm(key: string, options?: FormForgeMutationOptions): Promise<FormForgeManagementForm>
   unpublishForm(key: string, options?: FormForgeMutationOptions): Promise<FormForgeManagementForm>
@@ -295,6 +296,10 @@ class FormForgeClientImpl implements FormForgeClient {
 
   async createForm(input: FormForgeManagementCreateInput, options: FormForgeMutationOptions = {}): Promise<FormForgeManagementForm> {
     return createFormForgeForm(this.http, input, this.withRequestScope(options))
+  }
+
+  async getPublishedForm(key: string, options: FormForgeRequestOptions = {}): Promise<FormForgeManagementForm> {
+    return fetchFormForgePublished(this.http, key, this.withRequestScope(options))
   }
 
   async patchForm(key: string, input: FormForgeManagementPatchInput, options: FormForgeMutationOptions = {}): Promise<FormForgeManagementForm> {

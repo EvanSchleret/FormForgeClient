@@ -418,3 +418,45 @@ describe('form create/patch auto publish payload support', () => {
     })
   })
 })
+
+it('sends conditional mutations and reads the management publication independently', async () => {
+  const { fetchFormForgePublished, publishFormForgeForm, fetchFormForgeDiff } = await import('../src/runtime/api/management')
+  const requests: FormForgeHttpRequest[] = []
+  const http: FormForgeHttpAdapter = async <TData>(request: FormForgeHttpRequest) => {
+    requests.push(request)
+    return {
+      status: 200, headers: new Headers(),
+      data: { data: { revision_id: 'next', changes: { changed: [{ path: '$.title' }] } } } as TData
+    }
+  }
+  const options = { ifMatch: 'r1', idempotencyKey: 'attempt' }
+  await patchFormForgeForm(http, 'form', { restore_version: '1' }, options)
+  await publishFormForgeForm(http, 'form', options)
+  expect((await fetchFormForgePublished(http, 'form')).revision_id).toBe('next')
+  expect(requests[2]?.path).toBe('/forms/form/published')
+  for (const request of requests.slice(0, 2)) {
+    expect(request.headers).toEqual({ 'If-Match': '"r1"', 'Idempotency-Key': 'attempt' })
+  }
+  expect((await fetchFormForgeDiff(http, 'form', 1, 2)).changes).toEqual([{ kind: 'changed', path: '$.title' }])
+})
+
+it('keeps management codes out of request hooks and forwards conditional deletion', async () => {
+  const { createFormForgeHttpAdapter } = await import('../src/runtime/api/http')
+  const { deleteFormForgeForm } = await import('../src/runtime/api/management')
+  const observed: unknown[] = []
+  const sent: RequestInit[] = []
+  const http = createFormForgeHttpAdapter({
+    beforeRequest: ({ request }) => { observed.push(request.json) },
+    fetch: async (_, init) => {
+      sent.push(init ?? {})
+      return Response.json({ data: { key: 'one' } })
+    }
+  })
+  await createFormForgeForm(http, { title: 'One', access_code: 'private' })
+  await patchFormForgeForm(http, 'one', { submission_code: 'secret' })
+  await deleteFormForgeForm(http, 'one', { ifMatch: 'rev' })
+  expect(observed.slice(0, 2)).toEqual([{ redacted: true }, { redacted: true }])
+  expect(sent[0]?.body).toContain('private')
+  expect(sent[1]?.body).toContain('secret')
+  expect(new Headers(sent[2]?.headers).get('If-Match')).toBe('"rev"')
+})

@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, toRaw, watch } from '#imports'
+import { useFormForgeNavigation } from '../../composables/useFormForgeNavigation'
+import FormForgeSaveStatus from './FormForgeSaveStatus.vue'
+import type { UseFormForgeSettingsOptions } from '../../composables/useFormForgeSettings'
+import type { FormForgeSaveStatus as SaveStatus } from '../../composables/useFormForgeAutosave'
 import { parseDate, parseTime } from '@internationalized/date'
 import type { DateValue, Time } from '@internationalized/date'
 import { useOverlay } from '@nuxt/ui/composables/useOverlay'
@@ -13,6 +17,14 @@ import { isFormForgeJsonObject } from '../../utils/object'
 import FormForgeCategoryCreateModal from './FormForgeCategoryCreateModal.vue'
 
 interface Props extends FormForgeSettingsOptions {
+  autosave?: boolean
+  autosaveDelay?: number
+  autosaveOnBlur?: boolean
+  guardUnsavedChanges?: boolean
+  showSaveStatus?: boolean
+  showSuccessNotifications?: boolean
+  showSaveButton?: boolean
+  manualFields?: UseFormForgeSettingsOptions['manualFields']
   modelValue?: object
   categoryRouteKey?: string
   readonly?: boolean
@@ -21,6 +33,12 @@ interface Props extends FormForgeSettingsOptions {
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  autosaveDelay: 1200,
+  manualFields: undefined,
+  guardUnsavedChanges: true,
+  showSaveButton: true,
+  showSaveStatus: true,
+  showSuccessNotifications: true,
   modelValue: undefined,
   formUuid: undefined,
   formKey: undefined,
@@ -37,6 +55,8 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   (event: 'update:modelValue', value: FormForgeSettingsModel): void
+  (event: 'save-status-change', status: SaveStatus): void
+  (event: 'dirty-change', dirty: boolean): void
   (event: 'save'): void
   (event: 'error', value: string): void
 }>()
@@ -47,10 +67,14 @@ const { t } = useFormForgeI18n({
 const toast = useToast()
 const overlay = useOverlay()
 const settingsState = useFormForgeSettings({
+  get autosave() { return props.autosave && !props.readonly && props.modelValue === undefined },
+  get autosaveDelay() { return props.autosaveDelay },
+  get manualFields() { return props.manualFields },
+  get guardUnsavedChanges() { return props.modelValue === undefined && props.guardUnsavedChanges },
   formUuid: props.formUuid,
   formKey: props.formKey,
-  endpoint: props.endpoint,
-  scope: props.scope,
+  get endpoint() { return props.endpoint },
+  get scope() { return props.scope },
   locale: props.locale,
   client: props.client,
   clientConfig: props.clientConfig
@@ -429,20 +453,21 @@ async function save(): Promise<void> {
     }
 
     saveSucceeded.value = true
-    toast.add({
+    if (props.showSuccessNotifications) toast.add({
       title: t('builder.settings.toast.saveSuccess'),
       color: 'success'
     })
     emit('save')
   } catch (caughtError) {
-    const message = caughtError instanceof Error ? caughtError.message : t('builder.settings.error.save')
+    const message = settingsState.failure.value?.message ?? t('builder.settings.error.save')
     error.value = message
     emit('error', message)
+    throw caughtError
   }
 }
 
 async function submit(): Promise<void> {
-  await save()
+  await save().catch(() => {})
 }
 
 async function openCategoryCreateModal(): Promise<void> {
@@ -506,7 +531,23 @@ watch(() => [props.modelValue, props.formUuid, props.formKey, props.endpoint, pr
   immediate: true
 })
 
+const guard = () => isEmbedded.value || !props.guardUnsavedChanges || settingsState.canLeave()
+useFormForgeNavigation(guard)
+watch(settingsState.saveStatus, status => emit('save-status-change', status))
+watch(settingsState.dirty, dirty => emit('dirty-change', dirty))
+const fieldErrors = computed(() => {
+  const failure = settingsState.failure.value
+  return failure && 'fieldErrors' in failure ? failure.fieldErrors : undefined
+})
 const settingsExpose = {
+  flush: settingsState.flush,
+  retry: settingsState.retry,
+  canLeave: settingsState.canLeave,
+  get saving() { return saving.value },
+  get dirty() { return settingsState.dirty.value },
+  get saveStatus() { return settingsState.saveStatus.value },
+  get lastSavedAt() { return settingsState.lastSavedAt.value },
+  get error() { return settingsState.failure.value },
   save,
   reload: loadForm
 } satisfies FormForgeSettingsExpose
@@ -531,6 +572,7 @@ defineExpose(settingsExpose)
       :schema="validationSchema"
       :state="settings"
       class="ff:formforge:stack-6"
+      @focusout="autosaveOnBlur && settingsState.blur()"
       @submit="submit"
     >
       <UAlert
@@ -556,12 +598,13 @@ defineExpose(settingsExpose)
         <UFormField
           v-if="!disableTitleInput"
           name="title"
+          :error="fieldErrors?.title?.[0]"
           :label="t('builder.settings.formTitleLabel')"
           required
         >
           <UInput
             v-model="draftTitle"
-            :disabled="readonly || loading || saving"
+            :disabled="readonly || loading"
             :placeholder="t('builder.settings.formTitlePlaceholder')"
             :ui="{ base: 'ff:formforge:w-full' }"
           />
@@ -575,7 +618,7 @@ defineExpose(settingsExpose)
             <USelect
               v-model="draftCategorySelectValue"
               :items="categorySelectItems"
-              :disabled="readonly || loading || saving"
+              :disabled="readonly || loading"
               :placeholder="t('builder.settings.categoryPlaceholder')"
               :ui="{ base: 'ff:formforge:w-full' }"
             />
@@ -585,7 +628,7 @@ defineExpose(settingsExpose)
                 variant="soft"
                 icon="i-lucide-folder-plus"
                 :aria-label="t('builder.tooltip.addCategory')"
-                :disabled="readonly || loading || saving"
+                :disabled="readonly || loading"
                 @click="openCategoryCreateModal"
               />
             </UTooltip>
@@ -605,7 +648,7 @@ defineExpose(settingsExpose)
           </div>
           <USwitch
             v-model="openingEnabled"
-            :disabled="readonly || loading || saving"
+            :disabled="readonly || loading"
             :aria-label="t('builder.settings.opening.title')"
           />
         </div>
@@ -617,14 +660,14 @@ defineExpose(settingsExpose)
           <UFormField :label="t('builder.settings.opening.date')">
             <UInputDate
               v-model="publishAtDate"
-              :disabled="readonly || loading || saving"
+              :disabled="readonly || loading"
               :ui="{ base: 'ff:formforge:w-full' }"
             />
           </UFormField>
           <UFormField :label="t('builder.settings.opening.time')">
             <UInputTime
               v-model="publishAtTime"
-              :disabled="readonly || loading || saving"
+              :disabled="readonly || loading"
               :hour-cycle="24"
               :ui="{ base: 'ff:formforge:w-full' }"
             />
@@ -644,7 +687,7 @@ defineExpose(settingsExpose)
           </div>
           <USwitch
             v-model="closingEnabled"
-            :disabled="readonly || loading || saving"
+            :disabled="readonly || loading"
             :aria-label="t('builder.settings.closing.title')"
           />
         </div>
@@ -656,14 +699,14 @@ defineExpose(settingsExpose)
           <UFormField :label="t('builder.settings.closing.date')">
             <UInputDate
               v-model="pauseAtDate"
-              :disabled="readonly || loading || saving"
+              :disabled="readonly || loading"
               :ui="{ base: 'ff:formforge:w-full' }"
             />
           </UFormField>
           <UFormField :label="t('builder.settings.closing.time')">
             <UInputTime
               v-model="pauseAtTime"
-              :disabled="readonly || loading || saving"
+              :disabled="readonly || loading"
               :hour-cycle="24"
               :ui="{ base: 'ff:formforge:w-full' }"
             />
@@ -683,7 +726,7 @@ defineExpose(settingsExpose)
           </div>
           <USwitch
             v-model="responseLimitEnabled"
-            :disabled="readonly || loading || saving"
+            :disabled="readonly || loading"
             :aria-label="t('builder.settings.submissionLimit.title')"
           />
         </div>
@@ -691,12 +734,13 @@ defineExpose(settingsExpose)
         <UFormField
           v-if="responseLimitEnabled"
           name="response_limit"
+          :error="fieldErrors?.response_limit?.[0]"
           :label="t('builder.settings.submissionLimit.maximumResponses')"
           required
         >
           <UInputNumber
             v-model="responseLimitValue"
-            :disabled="readonly || loading || saving"
+            :disabled="readonly || loading"
             :min="1"
             :ui="{ base: 'ff:formforge:w-full' }"
           />
@@ -725,7 +769,7 @@ defineExpose(settingsExpose)
             </div>
             <USwitch
               v-model="submissionIsPublic"
-              :disabled="readonly || loading || saving"
+              :disabled="readonly || loading"
               :aria-label="t('builder.settings.access.publicForm.title')"
             />
           </div>
@@ -758,7 +802,7 @@ defineExpose(settingsExpose)
             </div>
             <USwitch
               v-model="submissionPinEnabled"
-              :disabled="readonly || loading || saving"
+              :disabled="readonly || loading"
               :aria-label="t('builder.settings.access.pinProtection.title')"
             />
           </div>
@@ -766,12 +810,13 @@ defineExpose(settingsExpose)
           <UFormField
             v-if="submissionPinEnabled"
             name="submission_code"
+            :error="fieldErrors?.submission_code?.[0]"
             :label="t('builder.settings.access.pin')"
             :required="!settings.has_submission_code"
           >
             <UInput
               v-model="settings.submission_code"
-              :disabled="readonly || loading || saving"
+              :disabled="readonly || loading"
               type="password"
               :placeholder="settings.has_submission_code
                 ? t('builder.settings.access.pinUnchanged')
@@ -797,7 +842,7 @@ defineExpose(settingsExpose)
             </div>
             <USwitch
               v-model="formAccessCodeEnabled"
-              :disabled="readonly || loading || saving"
+              :disabled="readonly || loading"
               :aria-label="t('builder.settings.access.accessCode.title')"
             />
           </div>
@@ -805,12 +850,13 @@ defineExpose(settingsExpose)
           <UFormField
             v-if="formAccessCodeEnabled"
             name="access_code"
+            :error="fieldErrors?.access_code?.[0]"
             :label="t('builder.settings.access.accessCode.label')"
             :required="!settings.has_access_code"
           >
             <UInput
               v-model="settings.access_code"
-              :disabled="readonly || loading || saving"
+              :disabled="readonly || loading"
               type="password"
               maxlength="255"
               autocomplete="new-password"
@@ -835,7 +881,7 @@ defineExpose(settingsExpose)
           </div>
           <USwitch
             v-model="draftsEnabled"
-            :disabled="readonly || loading || saving"
+            :disabled="readonly || loading"
             :aria-label="t('builder.settings.drafts.title')"
           />
         </div>
@@ -843,7 +889,18 @@ defineExpose(settingsExpose)
 
       <div class="ff:formforge:flex ff:formforge:flex-wrap ff:formforge:items-center ff:formforge:justify-between ff:formforge:gap-3">
         <div class="ff:formforge:flex ff:formforge:flex-wrap ff:formforge:gap-2 ff:formforge:text-sm ff:formforge:text-muted">
-          <span v-if="loading">{{ t('builder.settings.loading') }}</span>
+          <slot
+            v-if="!isEmbedded && showSaveStatus && autosave"
+            name="save-status"
+            :editor="settingsExpose"
+          >
+            <FormForgeSaveStatus
+              :status="settingsState.saveStatus.value"
+              :locale="locale"
+              @retry="settingsState.retry().catch(() => {})"
+            />
+          </slot>
+          <span v-else-if="loading">{{ t('builder.settings.loading') }}</span>
           <span v-else-if="saving">{{ t('builder.settings.saving') }}</span>
           <span v-else-if="saveSucceeded">{{ t('builder.settings.saved') }}</span>
         </div>
@@ -851,12 +908,14 @@ defineExpose(settingsExpose)
         <div class="ff:formforge:flex ff:formforge:flex-wrap ff:formforge:items-center ff:formforge:gap-2">
           <slot
             name="actions"
+            :editor="settingsExpose"
             :loading="loading"
             :saving="saving"
             :has-changes="hasChanges"
             :save="save"
           >
             <UButton
+              v-if="showSaveButton"
               type="submit"
               :loading="saving"
               :disabled="readonly || loading || saving || !hasChanges"

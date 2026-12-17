@@ -85,7 +85,7 @@ describe('useFormForgeSettings', () => {
     listForms.mockReset()
     patchForm.mockReset()
     getForm.mockResolvedValue(formSchema)
-    listForms.mockResolvedValue([])
+    listForms.mockResolvedValue([{ key: 'form-key', schema: formSchema }])
   })
 
   it('builds a sparse patch and preserves the complete api object when it changes', async () => {
@@ -136,12 +136,14 @@ describe('useFormForgeSettings', () => {
     }
     patchForm.mockResolvedValue({
       key: 'form-key',
+      form_uuid: 'form-uuid',
       has_submission_code: true,
       schema: updatedSchema
     } satisfies FormForgeManagementForm)
 
     listForms.mockResolvedValue([{
       key: 'form-uuid',
+      schema: formSchema,
       has_submission_code: true,
       has_access_code: true
     } satisfies FormForgeManagementForm])
@@ -162,11 +164,7 @@ describe('useFormForgeSettings', () => {
 
     await settingsState.save()
 
-    expect(getForm).toHaveBeenCalledWith('form-uuid', {
-      endpoint: '/custom/forms',
-      scope: 'teams/12',
-      locale: 'fr'
-    })
+    expect(getForm).not.toHaveBeenCalled()
     expect(listForms).toHaveBeenCalledWith(false, {
       endpoint: '/custom/forms',
       scope: 'teams/12',
@@ -177,6 +175,7 @@ describe('useFormForgeSettings', () => {
       title: 'Updated title',
       api: updatedSchema.api
     }, {
+      idempotencyKey: expect.any(String),
       endpoint: '/custom/forms',
       scope: 'teams/12'
     })
@@ -306,6 +305,7 @@ describe('useFormForgeSettings', () => {
     })
     listForms.mockResolvedValue([{
       key: 'form-key',
+      schema: { ...formSchema, submission_code_required: false },
       has_submission_code: true
     } satisfies FormForgeManagementForm])
 
@@ -319,4 +319,71 @@ describe('useFormForgeSettings', () => {
 
     expect(settingsState.settings.value.has_submission_code).toBe(true)
   })
+})
+
+it('keeps edits during settings autosave and requires explicit confirmation for access codes', async () => {
+  const { useFormForgeSettings } = await import('../src/runtime/composables/useFormForgeSettings')
+  listForms.mockResolvedValue([{ key: 'form-key', revision_id: 'r1', schema: formSchema }])
+  let release!: () => void
+  patchForm.mockReset().mockImplementationOnce(() => new Promise((resolve) => {
+    release = () => resolve({ revision_id: 'r2' })
+  })).mockResolvedValue({ revision_id: 'r3', has_access_code: true })
+  const editor = useFormForgeSettings({ formKey: 'form-key', autosave: true, autosaveDelay: 5 })
+  await editor.load()
+  expect(patchForm).not.toHaveBeenCalled()
+  editor.settings.value.title = 'A'
+  await vi.waitFor(() => expect(patchForm).toHaveBeenCalledOnce())
+  editor.settings.value.title = 'B'
+  release()
+  await editor.flush()
+  expect(patchForm).toHaveBeenLastCalledWith('form-key', { title: 'B' }, expect.objectContaining({ ifMatch: 'r2' }))
+  editor.settings.value.access_code = 'new-code'
+  editor.settings.value.access_code_required = true
+  editor.blur()
+  expect(await editor.canLeave()).toBe(false)
+  expect(patchForm).toHaveBeenCalledTimes(2)
+  await editor.save()
+  expect(editor.settings.value.access_code).toBe('')
+  expect(editor.dirty.value).toBe(false)
+})
+
+it('preserves the original context when a local edit arrives during a remote load', async () => {
+  const { useFormForgeSettings } = await import('../src/runtime/composables/useFormForgeSettings')
+  listForms.mockReset().mockResolvedValueOnce([{ key: 'first', schema: formSchema, revision_id: 'r1' }])
+  const editor = useFormForgeSettings({ formKey: 'first' })
+  await editor.load()
+  let release!: () => void
+  listForms.mockImplementationOnce(() => new Promise((resolve) => {
+    release = () => resolve([{ key: 'second', schema: formSchema, revision_id: 'r2' }])
+  }))
+  const loading = editor.load('second')
+  await vi.waitFor(() => expect(listForms).toHaveBeenCalledTimes(2))
+  editor.settings.value.title = 'Local'
+  release()
+  await expect(loading).rejects.toThrow('Settings changed')
+  expect(editor.formKey.value).toBe('first')
+  expect(editor.revisionId.value).toBe('r1')
+  expect(editor.settings.value.title).toBe('Local')
+  expect(editor.dirty.value).toBe(true)
+})
+
+it('does not send a code typed after explicit save until confirmed again', async () => {
+  const { useFormForgeSettings } = await import('../src/runtime/composables/useFormForgeSettings')
+  listForms.mockResolvedValue([{ key: 'first', schema: formSchema, revision_id: 'r1' }])
+  const editor = useFormForgeSettings({ formKey: 'first' })
+  await editor.load()
+  let release!: () => void
+  patchForm.mockReset().mockImplementationOnce(() => new Promise((resolve) => {
+    release = () => resolve({ revision_id: 'r2' })
+  })).mockResolvedValue({ revision_id: 'r3' })
+  editor.settings.value.title = 'Approved'
+  const saving = editor.save()
+  await vi.waitFor(() => expect(patchForm).toHaveBeenCalledOnce())
+  editor.settings.value.access_code = 'later'
+  release()
+  await expect(saving).rejects.toThrow('confirmation')
+  expect(patchForm).toHaveBeenCalledOnce()
+  expect(editor.settings.value.access_code).toBe('later')
+  await editor.save()
+  expect(patchForm).toHaveBeenLastCalledWith('first', { access_code: 'later' }, expect.objectContaining({ ifMatch: 'r2' }))
 })

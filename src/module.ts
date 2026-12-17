@@ -73,6 +73,11 @@ export default defineNuxtModule<ModuleOptions>({
     })
 
     addComponent({
+      name: 'FormForgeSaveStatus',
+      filePath: resolver.resolve('./runtime/renderers/default/FormForgeSaveStatus.vue')
+    })
+
+    addComponent({
       name: 'FormForgeBuilder',
       filePath: resolver.resolve('./runtime/renderers/default/FormForgeBuilder.vue')
     })
@@ -112,6 +117,7 @@ export default defineNuxtModule<ModuleOptions>({
         { from: resolver.resolve('./runtime/composables/useFormForgeCategory'), name: 'useFormForgeCategoryOptions' },
         { from: resolver.resolve('./runtime/composables/useFormForgeManagement'), name: 'useFormForgeManagement' },
         { from: resolver.resolve('./runtime/composables/useFormForgeWizard'), name: 'useFormForgeWizard' },
+        { from: resolver.resolve('./runtime/composables/useFormForgeAutosave'), name: 'useFormForgeAutosave' },
         { from: resolver.resolve('./runtime/composables/useFormForgeBuilder'), name: 'useFormForgeBuilder' },
         { from: resolver.resolve('./runtime/composables/useFormForgeSettings'), name: 'useFormForgeSettings' }
       ])

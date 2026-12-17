@@ -146,3 +146,82 @@ describe('useFormForgeBuilder', () => {
     expect(payload?.pages.map((item) => item.title)).toEqual(['Page 1', `Page ${initialPageCount + 1}`])
   })
 })
+
+it('publishes only after flushing and saves changes during publication against the new revision', async () => {
+  const { useFormForgeBuilder } = await import('../src/runtime/composables/useFormForgeBuilder')
+  const editor = useFormForgeBuilder({ formUuid: 'form', revisionId: 'r1', initial: { title: 'First' } })
+  patchForm.mockReset().mockResolvedValueOnce({ revision_id: 'r2' }).mockResolvedValueOnce({ revision_id: 'r4', is_published: true, has_unpublished_changes: true })
+  let release!: () => void
+  publishForm.mockReset().mockImplementation(() => new Promise((resolve) => {
+    release = () => resolve({ revision_id: 'r3', is_published: true, has_unpublished_changes: false })
+  }))
+  editor.draft.value.title = 'Second'
+  const publishing = editor.publish()
+  const duplicate = editor.publish()
+  await vi.waitFor(() => expect(publishForm).toHaveBeenCalledOnce())
+  expect(patchForm).toHaveBeenCalledWith('form', { title: 'Second' }, expect.objectContaining({ ifMatch: 'r1' }))
+  expect(publishForm).toHaveBeenCalledWith('form', expect.objectContaining({ ifMatch: 'r2' }))
+  editor.draft.value.title = 'Third'
+  release()
+  await Promise.all([publishing, duplicate])
+  expect(patchForm).toHaveBeenLastCalledWith('form', { title: 'Third' }, expect.objectContaining({ ifMatch: 'r3' }))
+  expect(editor.dirty.value).toBe(false)
+  expect(editor.hasUnpublishedChanges.value).toBe(true)
+  expect(editor.isPublished.value).toBe(true)
+})
+
+it('aborts publication when the draft conflicts', async () => {
+  const { useFormForgeBuilder } = await import('../src/runtime/composables/useFormForgeBuilder')
+  const editor = useFormForgeBuilder({ formUuid: 'form', revisionId: 'r1', initial: { title: 'First' } })
+  patchForm.mockReset().mockRejectedValueOnce({ status: 409, message: 'stale' })
+  publishForm.mockClear()
+  editor.draft.value.title = 'Local'
+  await expect(editor.publish()).rejects.toMatchObject({ status: 409 })
+  expect(editor.saveStatus.value).toBe('conflict')
+  expect(editor.draft.value.title).toBe('Local')
+  expect(publishForm).not.toHaveBeenCalled()
+})
+
+it('replays a lost explicit creation with exactly the original key and publication flag', async () => {
+  const { useFormForgeBuilder } = await import('../src/runtime/composables/useFormForgeBuilder')
+  createForm.mockClear().mockRejectedValueOnce({ status: 0, message: 'lost' })
+  const editor = useFormForgeBuilder({ initial: { title: 'New' }, autosave: false })
+  await expect(editor.save({ idempotencyKey: 'fixed', autoPublish: true })).rejects.toMatchObject({ status: 0 })
+  await editor.retry()
+  expect(createForm.mock.calls[1]).toEqual(createForm.mock.calls[0])
+})
+
+it('rejects an unconfirmed response without losing the working token or publishing', async () => {
+  const { useFormForgeBuilder } = await import('../src/runtime/composables/useFormForgeBuilder')
+  const editor = useFormForgeBuilder({ formUuid: 'one', revisionId: 'r1', initial: { title: 'Old' } })
+  patchForm.mockReset().mockResolvedValueOnce({})
+  publishForm.mockReset()
+  editor.draft.value.title = 'New'
+  await expect(editor.publish()).rejects.toBeDefined()
+  expect(editor.revisionId.value).toBe('r1')
+  expect(editor.dirty.value).toBe(true)
+  expect(publishForm).not.toHaveBeenCalled()
+})
+
+it('does not acknowledge withdrawal while a publication is in flight', async () => {
+  const { useFormForgeBuilder } = await import('../src/runtime/composables/useFormForgeBuilder')
+  const editor = useFormForgeBuilder({ formUuid: 'one', revisionId: 'r1', initial: { title: 'Form' } })
+  publishForm.mockResolvedValueOnce({ revision_id: 'r2', is_published: true })
+  const publishing = editor.publish()
+  await expect(editor.unpublish()).rejects.toThrow()
+  await publishing
+  expect(editor.isPublished.value).toBe(true)
+})
+
+it('replays a lost publication confirmation with its original key', async () => {
+  const { useFormForgeBuilder } = await import('../src/runtime/composables/useFormForgeBuilder')
+  const editor = useFormForgeBuilder({ formUuid: 'one', revisionId: 'r1', initial: { title: 'Form' } })
+  publishForm.mockReset().mockRejectedValueOnce({ status: 0, message: 'Network' })
+    .mockResolvedValueOnce({ revision_id: 'r2', is_published: true })
+  await expect(editor.publish()).rejects.toMatchObject({ status: 0 })
+  await editor.retry()
+  expect(publishForm).toHaveBeenCalledTimes(2)
+  expect(publishForm.mock.calls[1]).toEqual(publishForm.mock.calls[0])
+  expect(editor.isPublished.value).toBe(true)
+  expect(editor.revisionId.value).toBe('r2')
+})

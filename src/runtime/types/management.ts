@@ -1,3 +1,4 @@
+import type { FormForgePersistenceExpose } from '../composables/useFormForgeAutosave'
 import type { FormForgeCondition, FormForgeDraftSettings, FormForgeFieldSchema, FormForgeFormSchema, FormForgePageSchema } from './schema'
 import type { FormForgeClient } from '../api/client'
 import type { FormForgeClientConfig, FormForgeScope } from './api'
@@ -31,7 +32,7 @@ export interface FormForgeSettingsOptions {
   clientConfig?: FormForgeClientConfig
 }
 
-export interface FormForgeSettingsExpose {
+export interface FormForgeSettingsExpose extends FormForgePersistenceExpose {
   save: () => Promise<void>
   reload: () => Promise<void>
 }
@@ -58,6 +59,8 @@ export interface FormForgeManagementCreateInput {
 }
 
 export interface FormForgeManagementPatchInput {
+  restore_version?: string
+  discard_changes?: boolean
   title?: string
   schema_version?: number
   publish_at?: string | null
@@ -79,6 +82,17 @@ export interface FormForgeManagementPatchInput {
 }
 
 export interface FormForgeManagementForm {
+  revision_id?: string
+  version?: string
+  version_number?: number
+  published_version?: string | null
+  draft_version?: string | null
+  has_draft?: boolean
+  has_unpublished_changes?: boolean
+  published_at?: string | null
+  updated_at?: string
+  updated_by_id?: string | null
+  updated_by_type?: string | null
   id?: string | number
   uuid?: string
   form_uuid?: string
@@ -97,6 +111,7 @@ export interface FormForgeManagementForm {
 }
 
 export interface FormForgeRevisionSummary {
+  is_workspace?: boolean
   revision_id: string
   version_number: number
   is_published: boolean

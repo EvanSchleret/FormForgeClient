@@ -4,7 +4,7 @@ export { resolveFormForgeSchema, fetchFormForgeSchema, fetchFormForgeSchemaVersi
 export { saveFormForgeDraft, fetchCurrentFormForgeDraft, deleteCurrentFormForgeDraft } from './drafts'
 export { fetchFormForgeResponses, fetchFormForgeResponse, deleteFormForgeResponse } from './responses'
 export { fetchFormForgeStatistics } from './statistics'
-export { fetchFormForgeFormRoute } from './management'
+export { fetchFormForgePublished, fetchFormForgeFormRoute } from './management'
 export {
   fetchFormForgeCategories,
   fetchFormForgeCategoryRoute,

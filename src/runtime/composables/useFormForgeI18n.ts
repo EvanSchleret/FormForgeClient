@@ -11,6 +11,16 @@ type FormForgeTranslationValues = Record<string, string | number>
 
 const TRANSLATIONS = {
   en: {
+    'autosave.idle': 'Automatic saving',
+    'autosave.dirty': 'Unsaved changes',
+    'autosave.saving': 'Saving…',
+    'autosave.saved': 'Changes saved',
+    'autosave.error': 'Changes not saved ·',
+    'autosave.retry': 'Retry',
+    'autosave.offline': 'Offline · Changes not saved',
+    'autosave.conflict': 'Someone else edited this form',
+    'autosave.unpublished': 'Unpublished changes',
+    'autosave.live': 'Published version up to date',
     'builder.fieldType.text': 'Free text',
     'builder.fieldType.textarea': 'Long text',
     'builder.fieldType.email': 'Email',
@@ -327,6 +337,16 @@ const TRANSLATIONS = {
     'response.file.missingUrlHint': 'File URL is unavailable. Enable FORMFORGE_HTTP_FILE_URLS_ENABLED in FormForge config.'
   },
   fr: {
+    'autosave.idle': 'Enregistrement automatique',
+    'autosave.dirty': 'Modifications en cours',
+    'autosave.saving': 'Enregistrement…',
+    'autosave.saved': 'Modifications enregistrées',
+    'autosave.error': 'Modifications non enregistrées ·',
+    'autosave.retry': 'Réessayer',
+    'autosave.offline': 'Hors connexion · Modifications non enregistrées',
+    'autosave.conflict': 'Une autre personne a modifié ce formulaire',
+    'autosave.unpublished': 'Modifications non publiées',
+    'autosave.live': 'Version publiée à jour',
     'builder.fieldType.text': 'Texte libre',
     'builder.fieldType.textarea': 'Réponse longue',
     'builder.fieldType.email': 'E-mail',

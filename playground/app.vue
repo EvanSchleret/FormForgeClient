@@ -2,6 +2,8 @@
 import type { FormForgeBuilderDraft } from '../src/runtime/composables/useFormForgeBuilder'
 import type { FormForgeFormSchema } from '../src/runtime/types'
 
+const editor = useTemplateRef<import('../src/runtime').FormForgeEditorExpose>('editor')
+const status = ref<import('../src/runtime').FormForgeSaveStatus>('idle')
 const draft = ref<FormForgeBuilderDraft>({
   uuid: null,
   key: null,
@@ -143,9 +145,36 @@ function onSelectionChange(pageKey: string | null): void {
             <UColorModeButton />
           </UCard>
 
+          <div class="flex flex-wrap items-center gap-3">
+            <FormForgeSaveStatus
+              :status="status"
+              @retry="editor?.retry().catch(() => {})"
+            />
+            <UButton
+              variant="soft"
+              :loading="editor?.saving"
+              :disabled="!editor?.dirty || editor.publishing"
+              @click="editor?.save().catch(() => {})"
+            >
+              Save draft
+            </UButton>
+            <UButton
+              :loading="editor?.publishing"
+              @click="editor?.publish().catch(() => {})"
+            >
+              Publish
+            </UButton>
+          </div>
           <FormForgeBuilder
+            ref="editor"
             v-model="draft"
+            autosave-on-blur
+            :autosave-delay="1200"
+            :show-save-button="false"
+            :show-save-status="false"
+            :show-publish-button="false"
             standalone
+            @save-status-change="status = $event"
             @selection-change="onSelectionChange"
           />
         </div>

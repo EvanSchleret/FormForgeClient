@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from '#imports'
+import { useFormForgeNavigation } from '../../composables/useFormForgeNavigation'
+import FormForgeSaveStatus from './FormForgeSaveStatus.vue'
+import type { FormForgeSaveStatus as SaveStatus, FormForgeSaveError } from '../../composables/useFormForgeAutosave'
 import { useToast } from '@nuxt/ui/composables/useToast'
 import Draggable from 'vuedraggable'
 import {
@@ -34,6 +37,14 @@ interface Props {
   categoryRouteKey?: string
   locale?: string
   modelValue?: Partial<FormForgeBuilderDraft>
+  revisionId?: string
+  manualFields?: UseFormForgeBuilderOptions['manualFields']
+  autosaveOnBlur?: boolean
+  guardUnsavedChanges?: boolean
+  showSaveStatus?: boolean
+  showSaveButton?: boolean
+  showPublishButton?: boolean
+  showSuccessNotifications?: boolean
   autosave?: boolean
   autosaveDelay?: number
   readonly?: boolean
@@ -60,6 +71,14 @@ const props = withDefaults(defineProps<Props>(), {
   categoryRouteKey: undefined,
   locale: undefined,
   modelValue: undefined,
+  revisionId: undefined,
+  manualFields: undefined,
+  autosaveOnBlur: false,
+  guardUnsavedChanges: true,
+  showSaveStatus: true,
+  showSaveButton: true,
+  showPublishButton: true,
+  showSuccessNotifications: true,
   autosave: true,
   autosaveDelay: 5000,
   readonly: false,
@@ -75,6 +94,11 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   (event: 'update:modelValue', value: FormForgeBuilderDraft): void
+  (event: 'save-start' | 'discard'): void
+  (event: 'save-success', value: string): void
+  (event: 'save-status-change', value: SaveStatus): void
+  (event: 'dirty-change', value: boolean): void
+  (event: 'save-error' | 'conflict', value: FormForgeSaveError): void
   (event: 'save', value: FormForgeBuilderDraft): void
   (event: 'publish', value: FormForgeBuilderDraft): void
   (event: 'unpublish', value: FormForgeBuilderDraft): void
@@ -90,6 +114,9 @@ const builderOptions: UseFormForgeBuilderOptions = {
   client: props.client,
   clientConfig: props.clientConfig,
   locale: props.locale,
+  revisionId: props.revisionId,
+  get manualFields() { return props.manualFields },
+  get guardUnsavedChanges() { return props.guardUnsavedChanges },
   initial: props.modelValue,
   autosave: props.autosave,
   autosaveDelay: props.autosaveDelay,
@@ -109,7 +136,9 @@ const lastSavedAt = builder.lastSavedAt
 const builderError = builder.error
 
 const loadingRemoteForm = ref<boolean>(false)
-const isPublished = ref<boolean>(props.defaultPublished)
+const loadFailed = ref(false)
+const editorUnavailable = computed(() => loadingRemoteForm.value || loadFailed.value)
+const isPublished = builder.isPublished
 let loadRequestId = 0
 const settingsHidden = computed<boolean>(() => isFormForgeBuilderSettingsHidden(props.hideSettings, props.disableSettingsTab))
 
@@ -133,14 +162,6 @@ const draftPages = computed<FormForgePageSchema[]>({
 
     draft.value.pages = value
   }
-})
-
-const draftMutationIdentifier = computed<string | null>(() => {
-  if (typeof draft.value?.uuid === 'string' && draft.value.uuid !== '') {
-    return draft.value.uuid
-  }
-
-  return null
 })
 
 const builderLayoutClass = computed<string>(() => {
@@ -191,30 +212,6 @@ function updateSettingsModel(value: FormForgeSettingsModel): void {
     draft.value.access_code = accessCode.trim() === '' ? null : accessCode
   }
 }
-
-function twoDigits(value: number): string {
-  return String(value).padStart(2, '0')
-}
-
-const formattedLastSavedAt = computed<string | null>(() => {
-  if (lastSavedAt.value === null) {
-    return null
-  }
-
-  const parsed = new Date(lastSavedAt.value)
-
-  if (Number.isNaN(parsed.getTime())) {
-    return lastSavedAt.value
-  }
-
-  const day = twoDigits(parsed.getDate())
-  const month = twoDigits(parsed.getMonth() + 1)
-  const year = parsed.getFullYear()
-  const hours = twoDigits(parsed.getHours())
-  const minutes = twoDigits(parsed.getMinutes())
-
-  return `${day}.${month}.${year} à ${hours}:${minutes}`
-})
 
 const builderTabs = computed<Array<{ label: string, icon: string, slot: 'builder' | 'settings' }>>(() => {
   const items: Array<{ label: string, icon: string, slot: 'builder' | 'settings' }> = [
@@ -392,37 +389,51 @@ function applyLoadedForm(schema: FormForgeFormSchema, hasAccessCode?: boolean): 
   isPublished.value = schema.is_published === true
 }
 
-async function loadFormIntoBuilder(key: string, version?: string): Promise<void> {
+async function loadFormIntoBuilder(key?: string, version?: string, routeKey?: string): Promise<void> {
   const requestId = ++loadRequestId
   loadingRemoteForm.value = true
 
   try {
-    let managementForm: Awaited<ReturnType<FormForgeClient['listForms']>>[number] | undefined
-    try {
-      const forms = await builder.client.listForms(false, {
-        endpoint: props.endpoint,
-        scope: props.scope,
-        filters: { key }
+    if ((builder.dirty.value || saving.value || publishing.value) && !await builder.canLeave()) return
+    if (requestId !== loadRequestId) return
+    const before = JSON.stringify(draft.value)
+    if (!key && routeKey) {
+      const routes = await builder.client.listFormRoute(routeKey, {
+        endpoint: props.endpoint, scope: props.scope, locale: props.locale
       })
-      managementForm = forms.find(form => form.key === key || form.form_uuid === key || form.uuid === key)
-    } catch {
-      managementForm = undefined
+      if (requestId !== loadRequestId) return
+      key = routes[0]?.key
     }
+    if (!key) throw new Error(t('builder.error.loadForm'))
+    const forms = await builder.client.listForms(false, {
+      endpoint: props.endpoint, scope: props.scope, filters: { key }
+    })
+    const managementForm = forms.find(form => form.key === key || form.form_uuid === key || form.uuid === key)
+    if (!managementForm?.schema) throw new Error(t('builder.error.loadForm'))
 
-    const schema = version !== undefined && version !== ''
-      ? await builder.client.getFormVersion(key, version, { endpoint: props.endpoint, scope: props.scope, locale: props.locale })
-      : managementForm?.schema ?? await builder.client.getForm(key, { endpoint: props.endpoint, scope: props.scope, locale: props.locale })
+    if (version && version !== managementForm.version) throw new Error(t('builder.error.loadForm'))
+    const schema = managementForm.schema
 
     if (requestId !== loadRequestId) {
       return
     }
 
-    applyLoadedForm(schema, managementForm?.has_access_code)
+    if (builder.dirty.value || saving.value || publishing.value || before !== JSON.stringify(draft.value)) {
+      throw new Error(t('builder.error.loadForm'))
+    }
+    builderOptions.endpoint = props.endpoint
+    builderOptions.scope = props.scope
+    applyLoadedForm(schema, managementForm.has_access_code)
+    builder.hydrate(managementForm)
+    loadFailed.value = false
 
     nextTick(() => {
       syncSelectionWithDraft(safePages.value)
     })
   } catch (caughtError) {
+    if (requestId !== loadRequestId) return
+    loadFailed.value = !builder.dirty.value
+    builder.report(caughtError)
     const message = caughtError instanceof Error ? caughtError.message : t('builder.error.loadForm')
     emit('error', message)
   } finally {
@@ -430,20 +441,6 @@ async function loadFormIntoBuilder(key: string, version?: string): Promise<void>
       loadingRemoteForm.value = false
     }
   }
-}
-
-async function loadFormRouteIntoBuilder(routeKey: string, version?: string): Promise<void> {
-  const forms = await builder.client.listFormRoute(routeKey, {
-    endpoint: props.endpoint,
-    scope: props.scope,
-    locale: props.locale
-  })
-  const first = forms[0]
-  const key = typeof first?.key === 'string' ? first.key : ''
-  if (key === '') {
-    return
-  }
-  await loadFormIntoBuilder(key, version)
 }
 
 function addField(pageKey: string, type: FormForgeFieldType): void {
@@ -474,113 +471,76 @@ function onFieldTypeChange(field: FormForgeFieldSchema, nextType: FormForgeField
   normalizeFormForgeFieldTypeChange(field, nextType, locale.value)
 }
 
+function ensureLoaded() {
+  if (loadFailed.value) throw new Error(t('builder.error.loadForm'))
+  if (loadingRemoteForm.value) throw new Error(t('builder.loadingForm'))
+}
+
 async function save(): Promise<void> {
+  ensureLoaded()
   try {
     const shouldAutoPublish = props.defaultPublished || props.autoPublishOnSave
     await builder.save({
       autoPublish: shouldAutoPublish
     })
 
-    if (shouldAutoPublish) {
-      const wasPublished = isPublished.value
-      isPublished.value = true
-      if (!wasPublished) {
-        emit('publish', draft.value)
-      }
-    }
+    if (shouldAutoPublish && isPublished.value) emit('publish', draft.value)
 
     emit('save', draft.value)
-    toast.add({
+    if (props.showSuccessNotifications) toast.add({
       title: t('builder.toast.saveSuccess'),
       color: 'success'
     })
   } catch (caughtError) {
     const message = caughtError instanceof Error ? caughtError.message : t('builder.error.save')
     emit('error', message)
+    throw caughtError
   }
 }
 
 async function publish(): Promise<void> {
+  ensureLoaded()
+  if (publishing.value) return builder.publish()
   try {
     await builder.publish()
-    isPublished.value = true
     emit('publish', draft.value)
-    toast.add({
+    if (props.showSuccessNotifications) toast.add({
       title: t('builder.toast.publishSuccess'),
       color: 'success'
     })
   } catch (caughtError) {
     const message = caughtError instanceof Error ? caughtError.message : t('builder.error.publish')
     emit('error', message)
+    throw caughtError
   }
 }
 
 async function unpublish(): Promise<void> {
+  ensureLoaded()
+  if (publishing.value) return builder.unpublish()
   try {
     await builder.unpublish()
-    isPublished.value = false
     emit('unpublish', draft.value)
-    toast.add({
+    if (props.showSuccessNotifications) toast.add({
       title: t('builder.toast.unpublishSuccess'),
       color: 'success'
     })
   } catch (caughtError) {
     const message = caughtError instanceof Error ? caughtError.message : t('builder.error.unpublish')
     emit('error', message)
+    throw caughtError
   }
 }
 
-const publishButtonLabel = computed<string>(() => {
-  if (props.defaultPublished) {
-    return t('builder.publish')
-  }
-
-  return isPublished.value ? t('builder.unpublish') : t('builder.publish')
-})
-
-const publishButtonColor = computed<'primary' | 'neutral'>(() => {
-  if (props.defaultPublished) {
-    return 'primary'
-  }
-
-  return isPublished.value ? 'neutral' : 'primary'
-})
-
-const publishButtonVariant = computed<'solid' | 'soft'>(() => {
-  if (props.defaultPublished) {
-    return 'solid'
-  }
-
-  return isPublished.value ? 'soft' : 'solid'
-})
-
-const canTogglePublish = computed<boolean>(() => {
-  if (props.readonly) {
-    return false
-  }
-
-  if (props.defaultPublished && isPublished.value) {
-    return false
-  }
-
-  if (draftMutationIdentifier.value === null) {
-    return false
-  }
-
-  if (!isPublished.value && !publishable.value) {
-    return false
-  }
-
-  return true
-})
+const unpublishing = computed(() => isPublished.value && !builder.hasUnpublishedChanges.value)
+const canTogglePublish = computed(() => !props.readonly && !editorUnavailable.value && !publishing.value && (unpublishing.value || publishable.value))
 
 async function togglePublishState(): Promise<void> {
-  if (!props.defaultPublished && isPublished.value) {
-    await unpublish()
-    return
-  }
+  await (unpublishing.value ? unpublish() : publish())
+}
 
-  await publish()
+function internal(action: () => Promise<void>) {
+  void action().catch(() => {})
 }
 
 function removeField(page: FormForgePageSchema, fieldKey: string): void {
@@ -642,6 +602,7 @@ function duplicateField(page: FormForgePageSchema, fieldKey: string): void {
 }
 
 watch(() => props.modelValue, (value) => {
+  if (value === draft.value) return
   if (value === null || value === undefined || typeof value !== 'object') {
     isPublished.value = props.defaultPublished
     return
@@ -678,9 +639,9 @@ watch(() => draft.value, (value) => {
   deep: true
 })
 
-watch(() => props.autosave, (value) => {
-  builder.autosaveEnabled.value = value
-  if (!value) {
+watch(() => [props.autosave, props.readonly, editorUnavailable.value] as const, ([value]) => {
+  builder.autosaveEnabled.value = value && !props.readonly && !editorUnavailable.value
+  if (!builder.autosaveEnabled.value) {
     builder.clearAutosave()
   }
 }, {
@@ -699,27 +660,15 @@ watch(() => props.autoPublishOnSave, (value) => {
   immediate: true
 })
 
-watch(() => [props.loadFormKey, props.loadFormVersion] as const, ([key, version]) => {
-  if (typeof key !== 'string' || key === '') {
+watch(() => [props.loadFormKey, props.loadFormVersion, props.formRouteKey, props.endpoint, props.scope] as const, ([key, version, routeKey]) => {
+  if (!key && !routeKey) {
+    loadRequestId++
+    loadFailed.value = false
+    loadingRemoteForm.value = false
     return
   }
-
-  loadFormIntoBuilder(key, version)
-}, {
-  immediate: true
-})
-
-watch(() => [props.formRouteKey, props.loadFormKey, props.loadFormVersion] as const, ([routeKey, loadKey, version]) => {
-  if (typeof loadKey === 'string' && loadKey !== '') {
-    return
-  }
-  if (typeof routeKey !== 'string' || routeKey === '') {
-    return
-  }
-  loadFormRouteIntoBuilder(routeKey, version)
-}, {
-  immediate: true
-})
+  void loadFormIntoBuilder(key, version, routeKey)
+}, { immediate: true })
 
 watch(() => safePages.value, (pages) => {
   syncSelectionWithDraft(pages)
@@ -746,7 +695,51 @@ watch(settingsHidden, (value) => {
   immediate: true
 })
 
+watch(builder.saveStatus, status => emit('save-status-change', status), { immediate: true })
+watch(builder.dirty, dirty => emit('dirty-change', dirty))
+watch(saving, value => { if (value) emit('save-start') }, { flush: 'sync' })
+watch(builder.savedCount, () => { if (lastSavedAt.value) emit('save-success', lastSavedAt.value) }, { flush: 'sync' })
+watch(builder.failure, (value) => {
+  if (!value) return
+  emit('save-error', value)
+  if (builder.saveStatus.value === 'conflict') emit('conflict', value)
+})
+watch(selectedTab, () => { if (props.autosave) builder.blur() })
+const guard = () => !props.guardUnsavedChanges || builder.canLeave()
+useFormForgeNavigation(guard)
+
 const builderExpose = {
+  async flush() {
+    ensureLoaded()
+    await builder.flush()
+  },
+  async retry() {
+    if (loadFailed.value) {
+      await loadFormIntoBuilder(props.loadFormKey, props.loadFormVersion, props.formRouteKey)
+      ensureLoaded()
+      return
+    }
+    ensureLoaded()
+    await builder.retry()
+  },
+  canLeave: builder.canLeave,
+  async restoreVersion(version: string) {
+    ensureLoaded()
+    await builder.restoreVersion(version)
+  },
+  async discardChanges() {
+    ensureLoaded()
+    await builder.discardChanges()
+    emit('discard')
+  },
+  get saving() { return saving.value },
+  get dirty() { return builder.dirty.value },
+  get publishing() { return publishing.value },
+  get isPublished() { return isPublished.value },
+  get hasUnpublishedChanges() { return builder.hasUnpublishedChanges.value },
+  get saveStatus() { return builder.saveStatus.value },
+  get lastSavedAt() { return lastSavedAt.value },
+  get error() { return builder.failure.value },
   save,
   publish,
   unpublish,
@@ -757,8 +750,82 @@ defineExpose(builderExpose)
 </script>
 
 <template>
-  <div class="formforge ff:formforge:w-full">
-    <div :class="builderLayoutClass">
+  <div
+    class="formforge ff:formforge:w-full"
+    @focusout="autosaveOnBlur && builder.blur()"
+  >
+    <div class="ff:formforge:flex ff:formforge:flex-wrap ff:formforge:items-center ff:formforge:gap-2">
+      <span v-if="loadingRemoteForm">{{ t('builder.loadingForm') }}</span>
+      <slot
+        v-if="showSaveStatus"
+        name="save-status"
+        :editor="builderExpose"
+      >
+        <FormForgeSaveStatus
+          :status="builder.saveStatus.value"
+          :locale="props.locale"
+          @retry="internal(builderExpose.retry)"
+        />
+        <span
+          v-if="isPublished || builder.hasUnpublishedChanges.value"
+          class="ff:formforge:text-sm ff:formforge:text-muted"
+        >
+          {{ t(builder.hasUnpublishedChanges.value ? 'autosave.unpublished' : 'autosave.live') }}
+        </span>
+      </slot>
+      <slot
+        v-if="builder.saveStatus.value === 'conflict'"
+        name="conflict"
+        :editor="builderExpose"
+      >
+        <span
+          v-if="!showSaveStatus"
+          role="alert"
+        >{{ t('autosave.conflict') }}</span>
+      </slot>
+      <slot
+        v-else-if="builderError"
+        name="error"
+        :editor="builderExpose"
+      >
+        <span
+          role="alert"
+          class="ff:formforge:text-error"
+        >{{ builderError }}</span>
+      </slot>
+      <slot
+        name="actions"
+        :editor="builderExpose"
+      >
+        <UButton
+          v-if="showSaveButton"
+          type="button"
+          :loading="saving"
+          :disabled="readonly || editorUnavailable || publishing"
+          @click="internal(save)"
+        >
+          {{ t('builder.save') }}
+        </UButton>
+      </slot>
+      <slot
+        name="publication"
+        :editor="builderExpose"
+      >
+        <UButton
+          v-if="showPublishButton && !disablePublishAction && !defaultPublished"
+          type="button"
+          :loading="publishing"
+          :disabled="!canTogglePublish"
+          @click="internal(togglePublishState)"
+        >
+          {{ t(unpublishing ? 'builder.unpublish' : 'builder.publish') }}
+        </UButton>
+      </slot>
+    </div>
+    <div
+      :class="builderLayoutClass"
+      :inert="editorUnavailable"
+    >
       <div
         class="ff:formforge:grid ff:formforge:min-w-0 ff:formforge:gap-6"
       >
@@ -837,40 +904,15 @@ defineExpose(builderExpose)
                 :client-config="props.clientConfig"
                 :locale="props.locale"
                 :category-route-key="props.categoryRouteKey"
-                :readonly="readonly || loadingRemoteForm"
+                :readonly="readonly || editorUnavailable"
                 :disable-title-input="disableTitleInput"
                 :disable-category-control="disableCategoryControl"
                 @update:model-value="updateSettingsModel"
-                @save="save"
+                @save="internal(save)"
                 @error="emit('error', $event)"
               >
                 <template #actions>
-                  <div class="ff:formforge:flex ff:formforge:flex-wrap ff:formforge:items-center ff:formforge:gap-2">
-                    <span v-if="loadingRemoteForm">{{ t('builder.loadingForm') }}</span>
-                    <span v-if="formattedLastSavedAt !== null">{{ t('builder.lastSave', { value: formattedLastSavedAt }) }}</span>
-                    <span
-                      v-if="builderError !== null"
-                      class="ff:formforge:text-error"
-                    >{{ builderError }}</span>
-                    <UButton
-                      type="submit"
-                      :loading="saving"
-                      :disabled="readonly || loadingRemoteForm"
-                    >
-                      {{ t('builder.save') }}
-                    </UButton>
-                    <UButton
-                      v-if="!disablePublishAction && !defaultPublished"
-                      type="button"
-                      :color="publishButtonColor"
-                      :variant="publishButtonVariant"
-                      :loading="publishing"
-                      :disabled="!canTogglePublish"
-                      @click="togglePublishState"
-                    >
-                      {{ publishButtonLabel }}
-                    </UButton>
-                  </div>
+                  <span />
                 </template>
               </FormForgeSettings>
             </template>

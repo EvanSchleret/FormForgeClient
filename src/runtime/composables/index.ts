@@ -52,3 +52,5 @@ export type {
   FormForgeBuilderExpose
 } from './useFormForgeBuilder'
 export type { UseFormForgeSettingsOptions } from './useFormForgeSettings'
+export * from './useFormForgeAutosave'
+export type { FormForgeEditorExpose, FormForgeBuilderSaveOptions } from './useFormForgeBuilder'
