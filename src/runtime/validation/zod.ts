@@ -163,7 +163,7 @@ function fileValidationSchema(field: FormForgeFileFieldSchema, messages: FormFor
     error: typeError(messages.required, messages.invalidFile)
   })
 
-  if (field.accept !== undefined && field.accept.length > 0) {
+  if (field.accept?.length) {
     schema = schema.refine((file) => fileMatchesAccept(file, field.accept), {
       error: messages.invalidFile
     })
