@@ -4,6 +4,49 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog.
 
+## v3.0.0 - 2026-12-17
+
+### v3.0.0
+
+#### ✨ Highlights
+
+##### 🌟 Save drafts and publish after review
+
+The builder and standalone settings share a save queue. Editors can see unsaved changes, pending writes, offline status and conflicts. Publication waits for confirmed saves. New edits made during a request stay in the editor.
+
+```vue
+<FormForgeBuilder
+  load-form-key="contact"
+  autosave
+  autosave-on-blur
+  :autosave-delay="1200"
+/>
+```
+Builder autosave defaults to five seconds. Standalone settings use explicit saves by default. Keep a manual save action available for access codes, submission codes and API settings.
+
+##### 📦 Breaking changes and upgrade
+
+Install `@evanschleret/formforgeclient@^3.0.0` with FormForge 3.0 and its database migration. Follow the [3.0 migration guide](https://formforge.schleret.ch/docs/getting-started/migration-v3).
+
+- Load working definitions through management. Supply the working token as `ifMatch` for custom mutations. Add `getPublishedForm` to custom clients and mocks.
+- Autosave never publishes. Legacy `autoPublishOnSave` and `defaultPublished` can publish on explicit save.
+- Handle rejected editor promises. Await `canLeave()` before changing forms or closing a panel. Remove duplicate timers and route guards.
+- On 409 retain local edits and compare the current working revision. Retry a lost response with the same idempotency key and original token.
+
+#### 🚀 Features
+
+- **Editor** — Share autosave, expose typed status and retry controls, preserve edits across pending requests and support explicit restore, discard and publication. [(4c7b270)](https://github.com/EvanSchleret/FormForgeClient/commit/4c7b270)
+
+#### 🐛 Bug Fixes
+
+- **Uploads** — Correct the deprecation warning for `staged` and `direct`. Both remain available in 3.0 for compatibility. Use `managed` for new integrations. [(a84e083)](https://github.com/EvanSchleret/FormForgeClient/commit/a84e083)
+
+#### ❤️ Contributors
+
+- @EvanSchleret
+
+Full Changelog: [v2.6.1...v3.0.0](https://github.com/EvanSchleret/FormForgeClient/compare/v2.6.1...v3.0.0)
+
 ## v2.6.1 - 2026-12-08
 
 ### v2.6.1
@@ -310,7 +353,7 @@ The builder now includes an **Add page** action in both layouts. New blocks are 
 
 - @EvanSchleret
 
-Full Changelog: [[v2.0.1...v2.0.2](https://github.com/EvanSchleret/FormForgeClient/compare/v2.0.1...v2.0.2)](https://github.com/EvanSchleret/FormForgeClient/compare/v2.0.1...v2.0.2)
+Full Changelog: \[[v2.0.1...v2.0.2](https://github.com/EvanSchleret/FormForgeClient/compare/v2.0.1...v2.0.2)\](https://github.com/EvanSchleret/FormForgeClient/compare/v2.0.1...v2.0.2)
 
 ## v2.0.1 - 2026-07-01
 
