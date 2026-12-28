@@ -28,6 +28,7 @@ export type FormForgeResponseAnswer = FormForgeResponseAnswerText | FormForgeRes
 export interface FormForgeResponseItem {
   id: string
   question: string
+  hasRichLabel?: boolean
   answer: FormForgeResponseAnswer
 }
 
@@ -489,9 +490,9 @@ function createPagesFromSchema(
     description: page.description,
     items: page.fields.map((field, fieldIndex) => ({
       id: field.fieldKey,
-      question: typeof field.label === 'string' && field.label.trim() !== ''
-        ? sanitizeFormForgeInlineRichText(field.label)
-        : t('response.question.fallback', { index: fieldIndex + 1 }),
+      ...(typeof field.label === 'string' && field.label.trim() !== ''
+        ? { question: sanitizeFormForgeInlineRichText(field.label), hasRichLabel: true }
+        : { question: t('response.question.fallback', { index: fieldIndex + 1 }) }),
       answer: makeAnswer(
         mapFieldAnswerValue(field, payload[field.name]),
         field.type === 'file',

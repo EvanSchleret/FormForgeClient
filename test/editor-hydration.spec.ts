@@ -1,6 +1,8 @@
 import { createApp, createSSRApp, h, nextTick, reactive, ref, shallowRef, type App, type Component, type FunctionalComponent } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
 import { renderToString } from 'vue/server-renderer'
+import DescriptionField from '../src/runtime/renderers/default/builder/FormForgeBuilderDescriptionField.vue'
+import ResponseView from '../src/runtime/renderers/default/FormForgeResponse.vue'
 import BlockSettings from '../src/runtime/renderers/default/FormForgeBuilderBlockSettingsModal.vue'
 import Renderer from '../src/runtime/renderers/default/FormForgeRenderer.vue'
 import Settings from '../src/runtime/renderers/default/FormForgeSettings.vue'
@@ -41,7 +43,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function installControls(app: App) {
+function installControls(app: App, showHint = false) {
   const wrapper: FunctionalComponent = (_, { slots }) => slots.default?.()
   for (const name of 'UAlert UBadge UCard UDropdownMenu UEditorToolbar UCheckbox UCheckboxGroup URadioGroup UTextarea UFileUpload UForm UIcon UInputDate UInputNumber UInputTime USelect USelectMenu USeparator USwitch UTooltip'.split(' ')) {
     app.component(name, wrapper)
@@ -50,7 +52,7 @@ function installControls(app: App) {
     value: attrs.modelValue,
     onInput: (event: Event) => emit('update:modelValue', (event.target as HTMLInputElement).value)
   })
-  app.component('UFormField', (_, { slots }) => [slots.label?.(), slots.default?.()])
+  app.component('UFormField', (_, { slots }) => [slots.label?.(), showHint && slots.hint?.(), slots.default?.()])
   app.component('UInput', input)
   app.component('UEditor', input)
   app.component('UButton', (_, { attrs, slots }) => h('button', { 'data-icon': attrs.icon, onClick: attrs.onClick }, slots.default?.()))
@@ -526,4 +528,60 @@ it('does not retry a conflict on blur or navigation', async () => {
   expect(await editor.canLeave()).toBe(false)
   expect(writes).toHaveLength(1)
   expect(editor.dirty).toBe(true)
+})
+
+for (const layout of ['line', 'column']) {
+  it(`preserves formatted response labels in the ${layout} layout`, async () => {
+    const label = '<p><strong>Name</strong> <a href="/info">Info</a></p>'
+    const clientConfig: FormForgeClientConfig = {
+      fetch: async url => String(url).endsWith('/responses/r1')
+        ? Response.json({ payload: { short: 'Alice' } })
+        : Response.json({ fields: [{ name: 'short', type: 'text', field_key: 'short', label }] })
+    }
+    const { root, unmount } = mountChild(ResponseView, { layout, formKey: 'old', responseUuid: 'r1', clientConfig })
+    apps.push(unmount)
+    await vi.waitFor(() => expect(root.textContent).toContain('Alice'))
+    expect(root.querySelector('strong')?.textContent).toBe('Name')
+    expect(root.querySelector('a')?.getAttribute('href')).toBe('/info')
+  })
+
+  it(`renders response keys literally when the schema fails in the ${layout} layout`, async () => {
+    const key = '<strong>Name</strong> &amp;'
+    const clientConfig: FormForgeClientConfig = {
+      fetch: async url => String(url).endsWith('/responses/r1')
+        ? Response.json({ payload: { [key]: 'Alice' } })
+        : Response.json({}, { status: 404 })
+    }
+    const { root, unmount } = mountChild(ResponseView, { layout, formKey: 'old', responseUuid: 'r1', clientConfig })
+    apps.push(unmount)
+    await vi.waitFor(() => expect(root.textContent).toContain('Alice'))
+    expect(root.querySelector('strong')).toBeNull()
+    expect(root.textContent).toContain(key)
+  })
+}
+
+it('distinguishes a missing description from an empty one when adding, editing and removing it', async () => {
+  const value = ref<string>()
+  const app = createApp(() => h(DescriptionField, {
+    modelValue: value.value,
+    'onUpdate:modelValue': next => { value.value = next }
+  }))
+  installControls(app, true)
+  const root = document.createElement('div')
+  app.mount(root)
+  apps.push(() => app.unmount())
+
+  expect(root.querySelector('input')).toBeNull()
+  root.querySelector('button')!.click()
+  await nextTick()
+  expect(value.value).toBe('')
+  const input = root.querySelector('input')!
+  input.value = 'Description'
+  input.dispatchEvent(new Event('input'))
+  await nextTick()
+  expect(value.value).toBe('Description')
+  root.querySelector('button')!.click()
+  await nextTick()
+  expect(value.value).toBeUndefined()
+  expect(root.querySelector('input')).toBeNull()
 })
