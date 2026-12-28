@@ -46,12 +46,16 @@ export type {
   FormForgeConditionOperator,
   FormForgeConditionTargetType,
   FormForgeDraftSettings,
+  FormForgeUploadLimits,
   FormForgeFormSchema,
   FormForgeOptionValue,
   FormForgeFieldStorage
 } from './schema'
 export type {
   FormForgeBeforeRequestContext,
+  FormForgeAccessAuthorizationResponse,
+  FormForgeAccessChallengeResponse,
+  FormForgeAccessStatusResponse,
   FormForgeBaseURLParams,
   FormForgeBaseURLParamsInput,
   FormForgeClientConfig,
@@ -90,8 +94,27 @@ export type {
   FormForgeManagementCreateInput,
   FormForgeManagementPatchInput,
   FormForgeManagementForm,
+  FormForgeSettingsModel,
+  FormForgeSettingsOptions,
+  FormForgeSettingsExpose,
   FormForgeRevisionSummary,
   FormForgeDiffResponse
 } from './management'
 export type { FormForgeJsonObject, FormForgeJsonPrimitive, FormForgeJsonValue } from './json'
 export type { FormForgeRendererPagination } from './renderer'
+export type {
+  FormForgeStatisticsGranularity,
+  FormForgeStatisticsQuery
+} from './statistics'
+export type {
+  FormForgeStatisticsResponse,
+  FormForgeStatisticsPeriod,
+  FormForgeStatisticsPeriodFilter,
+  FormForgeStatisticsTotals,
+  FormForgeStatisticsChoice,
+  FormForgeStatisticsBucket,
+  FormForgeStatisticsAddressPart,
+  FormForgeQuestionStatisticsSummary,
+  FormForgeQuestionStatisticsPoint,
+  FormForgeQuestionStatistics
+} from './generated'

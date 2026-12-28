@@ -1,5 +1,6 @@
 import { ref } from '#imports'
 import { useFormForgeClient } from './useFormForgeClient'
+import { fetchFormForgeClientSchema } from '../utils/form-schema'
 import type { FormForgeClient, FormForgeClientConfig, FormForgeFormSchema, FormForgeSchemaVersionsResponse, FormForgeScope } from '../types'
 import type { FormForgeRequestOptions } from '../api/request'
 
@@ -38,9 +39,11 @@ export function useFormForgeSchema(options: UseFormForgeSchemaOptions) {
     try {
       const endpoint = resolveEndpoint(requestOptions)
       const scope = resolveScope(requestOptions)
-      const nextSchema = options.version !== undefined && options.version !== ''
-        ? await client.getFormVersion(options.key, options.version, { endpoint, scope })
-        : await client.getForm(options.key, { endpoint, scope })
+      const nextSchema = await fetchFormForgeClientSchema(client, options.key, options.version, {
+        endpoint,
+        scope,
+        ...(requestOptions.accessToken === undefined ? {} : { accessToken: requestOptions.accessToken })
+      })
 
       schema.value = nextSchema
       return nextSchema
@@ -59,7 +62,8 @@ export function useFormForgeSchema(options: UseFormForgeSchemaOptions) {
     try {
       const nextVersions = await client.getFormVersions(options.key, {
         endpoint: resolveEndpoint(requestOptions),
-        scope: resolveScope(requestOptions)
+        scope: resolveScope(requestOptions),
+        ...(requestOptions.accessToken === undefined ? {} : { accessToken: requestOptions.accessToken })
       })
       versions.value = nextVersions
       return nextVersions

@@ -57,7 +57,7 @@ export function buildManagedFormData(payload: FormForgeManagedPayload, meta?: Fo
     if (Array.isArray(fieldValue) && fieldValue.every((item: FormForgeManagedValue): boolean => isFileValue(item))) {
       for (const file of fieldValue) {
         if (isFileValue(file)) {
-          formData.append(fieldName, file)
+          formData.append(`${fieldName}[]`, file)
         }
       }
 

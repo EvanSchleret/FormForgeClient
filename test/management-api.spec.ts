@@ -25,6 +25,25 @@ describe('fetchFormForgeForms', () => {
     expect(requestedPaths[0]).toBe('/custom/forms')
   })
 
+  it('sends an exact form identifier filter', async () => {
+    const requests: FormForgeHttpRequest[] = []
+    const http: FormForgeHttpAdapter = async <TData>(request: FormForgeHttpRequest) => {
+      requests.push(request)
+
+      return {
+        status: 200,
+        headers: new Headers(),
+        data: { data: [] } as TData
+      }
+    }
+
+    await fetchFormForgeForms(http, false, {
+      filters: { key: 'form-uuid' }
+    })
+
+    expect(requests[0]?.query).toEqual({ key: 'form-uuid', include_deleted: 0 })
+  })
+
   it('reads top-level data array responses', async () => {
     const http: FormForgeHttpAdapter = async <TData>() => ({
       status: 200,
@@ -178,6 +197,63 @@ describe('form create/patch category support', () => {
 
     expect(form.category).toBeNull()
     expect(form.category_item).toBeNull()
+  })
+})
+
+describe('settings-only form patch payloads', () => {
+  it('sends changed settings in one PATCH and preserves nested api keys', async () => {
+    const requests: FormForgeHttpRequest[] = []
+    const http: FormForgeHttpAdapter = async <TData>(request: FormForgeHttpRequest) => {
+      requests.push(request)
+
+      return {
+        status: 200,
+        headers: new Headers(),
+        data: {
+          data: {
+            key: 'form-uuid',
+            has_submission_code: true,
+            schema: {
+              title: 'Updated title'
+            }
+          }
+        } as TData
+      }
+    }
+    const api = {
+      submission: {
+        auth: 'required',
+        public: false,
+        custom: { provider: 'integration' }
+      },
+      integration: { token: 'preserve-me' }
+    }
+
+    const form = await patchFormForgeForm(http, 'form-uuid', {
+      title: 'Updated title',
+      publish_at: null,
+      pause_at: '2026-11-15T09:30:00+00:00',
+      response_limit: null,
+      submission_code_required: false,
+      drafts: { enabled: false, retention_days: 14 },
+      api
+    })
+
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.method).toBe('PATCH')
+    expect(requests[0]?.json).toEqual({
+      title: 'Updated title',
+      publish_at: null,
+      pause_at: '2026-11-15T09:30:00+00:00',
+      response_limit: null,
+      submission_code_required: false,
+      drafts: { enabled: false, retention_days: 14 },
+      api
+    })
+    expect(requests[0]?.json).not.toHaveProperty('pages')
+    expect(requests[0]?.json).not.toHaveProperty('fields')
+    expect(requests[0]?.json).not.toHaveProperty('conditions')
+    expect(form.has_submission_code).toBe(true)
   })
 })
 
@@ -341,4 +417,46 @@ describe('form create/patch auto publish payload support', () => {
       auto_publish: true
     })
   })
+})
+
+it('sends conditional mutations and reads the management publication independently', async () => {
+  const { fetchFormForgePublished, publishFormForgeForm, fetchFormForgeDiff } = await import('../src/runtime/api/management')
+  const requests: FormForgeHttpRequest[] = []
+  const http: FormForgeHttpAdapter = async <TData>(request: FormForgeHttpRequest) => {
+    requests.push(request)
+    return {
+      status: 200, headers: new Headers(),
+      data: { data: { revision_id: 'next', changes: { changed: [{ path: '$.title' }] } } } as TData
+    }
+  }
+  const options = { ifMatch: 'r1', idempotencyKey: 'attempt' }
+  await patchFormForgeForm(http, 'form', { restore_version: '1' }, options)
+  await publishFormForgeForm(http, 'form', options)
+  expect((await fetchFormForgePublished(http, 'form')).revision_id).toBe('next')
+  expect(requests[2]?.path).toBe('/forms/form/published')
+  for (const request of requests.slice(0, 2)) {
+    expect(request.headers).toEqual({ 'If-Match': '"r1"', 'Idempotency-Key': 'attempt' })
+  }
+  expect((await fetchFormForgeDiff(http, 'form', 1, 2)).changes).toEqual([{ kind: 'changed', path: '$.title' }])
+})
+
+it('keeps management codes out of request hooks and forwards conditional deletion', async () => {
+  const { createFormForgeHttpAdapter } = await import('../src/runtime/api/http')
+  const { deleteFormForgeForm } = await import('../src/runtime/api/management')
+  const observed: unknown[] = []
+  const sent: RequestInit[] = []
+  const http = createFormForgeHttpAdapter({
+    beforeRequest: ({ request }) => { observed.push(request.json) },
+    fetch: async (_, init) => {
+      sent.push(init ?? {})
+      return Response.json({ data: { key: 'one' } })
+    }
+  })
+  await createFormForgeForm(http, { title: 'One', access_code: 'private' })
+  await patchFormForgeForm(http, 'one', { submission_code: 'secret' })
+  await deleteFormForgeForm(http, 'one', { ifMatch: 'rev' })
+  expect(observed.slice(0, 2)).toEqual([{ redacted: true }, { redacted: true }])
+  expect(sent[0]?.body).toContain('private')
+  expect(sent[1]?.body).toContain('secret')
+  expect(new Headers(sent[2]?.headers).get('If-Match')).toBe('"rev"')
 })

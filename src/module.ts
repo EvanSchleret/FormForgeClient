@@ -7,6 +7,8 @@ import type {
   FormForgeUploadMode
 } from './runtime/types'
 export type { FormForgeBuilderExpose } from './runtime/composables/useFormForgeBuilder'
+export type { FormForgeAccessState, UseFormForgeAccessOptions } from './runtime/composables/useFormForgeAccess'
+export type { FormForgeSettingsExpose } from './runtime/types'
 
 export interface ModuleOptions {
   baseURL?: string
@@ -37,7 +39,7 @@ export default defineNuxtModule<ModuleOptions>({
     scopeParams: {},
     credentials: 'include',
     headers: {},
-    uploadMode: 'staged',
+    uploadMode: 'managed',
     datetimeMode: 'offset',
     locale: 'en',
     autoImports: true
@@ -71,8 +73,18 @@ export default defineNuxtModule<ModuleOptions>({
     })
 
     addComponent({
+      name: 'FormForgeSaveStatus',
+      filePath: resolver.resolve('./runtime/renderers/default/FormForgeSaveStatus.vue')
+    })
+
+    addComponent({
       name: 'FormForgeBuilder',
       filePath: resolver.resolve('./runtime/renderers/default/FormForgeBuilder.vue')
+    })
+
+    addComponent({
+      name: 'FormForgeSettings',
+      filePath: resolver.resolve('./runtime/renderers/default/FormForgeSettings.vue')
     })
 
     addComponent({
@@ -96,14 +108,18 @@ export default defineNuxtModule<ModuleOptions>({
         { from: resolver.resolve('./runtime/composables/useFormForgeDrafts'), name: 'useFormForgeDrafts' },
         { from: resolver.resolve('./runtime/composables/useFormForgeUploads'), name: 'useFormForgeUploads' },
         { from: resolver.resolve('./runtime/composables/useFormForgeForm'), name: 'useFormForgeForm' },
+        { from: resolver.resolve('./runtime/composables/useFormForgeAccess'), name: 'useFormForgeAccess' },
         { from: resolver.resolve('./runtime/composables/useFormForgeSubmit'), name: 'useFormForgeSubmit' },
         { from: resolver.resolve('./runtime/composables/useFormForgeSubmission'), name: 'useFormForgeSubmission' },
         { from: resolver.resolve('./runtime/composables/useFormForgeResponses'), name: 'useFormForgeResponses' },
+        { from: resolver.resolve('./runtime/composables/useFormForgeStatistics'), name: 'useFormForgeStatistics' },
         { from: resolver.resolve('./runtime/composables/useFormForgeCategory'), name: 'useFormForgeCategory' },
         { from: resolver.resolve('./runtime/composables/useFormForgeCategory'), name: 'useFormForgeCategoryOptions' },
         { from: resolver.resolve('./runtime/composables/useFormForgeManagement'), name: 'useFormForgeManagement' },
         { from: resolver.resolve('./runtime/composables/useFormForgeWizard'), name: 'useFormForgeWizard' },
-        { from: resolver.resolve('./runtime/composables/useFormForgeBuilder'), name: 'useFormForgeBuilder' }
+        { from: resolver.resolve('./runtime/composables/useFormForgeAutosave'), name: 'useFormForgeAutosave' },
+        { from: resolver.resolve('./runtime/composables/useFormForgeBuilder'), name: 'useFormForgeBuilder' },
+        { from: resolver.resolve('./runtime/composables/useFormForgeSettings'), name: 'useFormForgeSettings' }
       ])
     }
 

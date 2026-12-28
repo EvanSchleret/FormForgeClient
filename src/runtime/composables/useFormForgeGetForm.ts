@@ -1,12 +1,12 @@
 import { ref } from '#imports'
 import { useFormForgeClient } from './useFormForgeClient'
+import { fetchFormForgeClientSchema } from '../utils/form-schema'
 import type { FormForgeClient, FormForgeClientConfig, FormForgeFormSchema, FormForgeScope } from '../types'
+import type { FormForgeRequestOptions } from '../api/request'
 
-export interface FormForgeGetFormParams {
+export interface FormForgeGetFormParams extends FormForgeRequestOptions {
   key: string
   version?: string
-  endpoint?: string
-  scope?: FormForgeScope
 }
 
 export interface UseFormForgeGetFormOptions {
@@ -29,9 +29,11 @@ export function useFormForgeGetForm(options: UseFormForgeGetFormOptions = {}) {
     try {
       const endpoint = params.endpoint ?? options.endpoint
       const scope = params.scope ?? options.scope
-      const response = params.version !== undefined && params.version !== ''
-        ? await client.getFormVersion(params.key, params.version, { endpoint, scope })
-        : await client.getForm(params.key, { endpoint, scope })
+      const response = await fetchFormForgeClientSchema(client, params.key, params.version, {
+        endpoint,
+        scope,
+        ...(params.accessToken === undefined ? {} : { accessToken: params.accessToken })
+      })
 
       form.value = response
       return response

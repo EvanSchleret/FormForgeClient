@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch } from '#imports'
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from '#imports'
 import { parseDate, parseTime } from '@internationalized/date'
 import type { DateValue, Time } from '@internationalized/date'
 import UInput from '@nuxt/ui/components/Input.vue'
 import UProgress from '@nuxt/ui/components/Progress.vue'
 import type {
   FormForgeAddressFieldSchema,
+  FormForgeClientError,
   FormForgeClientConfig,
   FormForgeDatetimeMode,
   FormForgeFieldOption,
@@ -23,20 +24,19 @@ import { createDefaultAddressFields } from '../../utils/defaults'
 import { resolveTemporalMode } from '../../utils/temporal'
 import { sanitizePayloadWithSchema } from '../../utils/renderer-payload'
 import { resolveFormForgeSubmitVisibility } from '../../utils/submit-visibility'
+import { discoverFormForgeAccessAndLoadSchema, verifyFormForgeAccessAndLoadSchema } from '../../utils/renderer-access'
+import { areFormForgeRuntimeValuesEqual, resolveFormForgeRendererConditions } from '../../utils/renderer-conditions'
 import {
   resolveFormForgeRenderedPages,
   shouldShowFormForgeNavigation,
   shouldShowFormForgeProgress
 } from '../../utils/renderer-pagination'
 import { useFormForgeForm } from '../../composables/useFormForgeForm'
+import { useFormForgeAccess } from '../../composables/useFormForgeAccess'
 import { useFormForgeI18n } from '../../composables/useFormForgeI18n'
 import { useFormForgeSubmit } from '../../composables/useFormForgeSubmit'
 import { createFormForgeZodSchema } from '../../validation/zod'
-import {
-  evaluatePageLogicRule,
-  getPageLogic,
-  resolvePageLogicJumpTarget
-} from '../../utils/page-logic'
+import { evaluatePageLogicRule, getPageLogic, resolvePageLogicJumpTarget } from '../../utils/page-logic'
 import FormForgeRendererField from './FormForgeRendererField.vue'
 import FormForgeRendererPage from './FormForgeRendererPage.vue'
 
@@ -69,17 +69,6 @@ interface FormForgeSelectItem {
   value: string | number | boolean | null
   description?: string
   disabled?: boolean
-}
-
-interface FormForgePageRuntimeState {
-  visible: boolean
-  disabled: boolean
-}
-
-interface FormForgeFieldRuntimeState {
-  visible: boolean
-  disabled: boolean
-  required: boolean
 }
 
 type FormForgeTemporalValue = DateValue | Time
@@ -233,6 +222,16 @@ const internalFormKey = computed<string>(() => {
   return props.formKey.trim()
 })
 
+const formAccess = useFormForgeAccess({
+  key: internalFormKey.value === '' ? '__missing_form_key__' : internalFormKey.value,
+  endpoint: props.endpoint,
+  locale: props.clientConfig?.locale,
+  clientConfig: props.clientConfig,
+  immediate: false
+})
+
+onBeforeUnmount(formAccess.dispose)
+
 const internalForm = useFormForgeForm({
   key: internalFormKey.value === '' ? '__missing_form_key__' : internalFormKey.value,
   version: props.formVersion,
@@ -247,7 +246,8 @@ const internalSubmit = useFormForgeSubmit({
   endpoint: props.endpoint,
   schema: (): FormForgeFormSchema | null => getResolvedSchema(),
   state: (): FormForgeSubmissionPayload => internalForm.state.value as FormForgeSubmissionPayload,
-  clientConfig: props.clientConfig
+  clientConfig: props.clientConfig,
+  accessToken: () => formAccess.accessToken.value
 })
 
 const submittedResponse = ref<FormForgeSubmissionResponse | null>(null)
@@ -262,12 +262,110 @@ watch(
       return
     }
 
-    await internalForm.fetchSchema().catch(() => {})
+    internalForm.schema.value = null
+    internalForm.state.value = {}
+    internalForm.error.value = null
+    await discoverFormForgeAccessAndLoadSchema(formAccess, fetchInternalSchema).catch(() => {})
   },
   {
     immediate: true
   }
 )
+
+watch(() => formAccess.state.value, (state) => {
+  if (state !== 'expired') {
+    return
+  }
+
+  internalForm.schema.value = null
+  internalForm.state.value = {}
+  internalForm.error.value = null
+  internalForm.initialized.value = false
+})
+
+watch(() => internalSubmit.error.value?.raw?.code, (code) => {
+  if (code === 'access_required' || code === 'access_invalid') {
+    formAccess.invalidateAuthorization()
+  }
+})
+
+function isFormForgeClientError(error: unknown): error is FormForgeClientError {
+  return typeof error === 'object'
+    && error !== null
+    && 'status' in error
+    && typeof error.status === 'number'
+    && 'code' in error
+    && typeof error.code === 'string'
+    && 'message' in error
+    && typeof error.message === 'string'
+}
+
+async function fetchInternalSchema(): Promise<void> {
+  try {
+    const accessToken = formAccess.accessToken.value
+    await internalForm.fetchSchema(accessToken === null ? {} : { accessToken })
+  } catch (error) {
+    const serverCode = isFormForgeClientError(error) && typeof error.raw?.code === 'string'
+      ? error.raw.code
+      : null
+
+    if (serverCode === 'access_required' || serverCode === 'access_invalid') {
+      formAccess.required.value = true
+      formAccess.invalidateAuthorization()
+      return
+    }
+
+    throw error
+  }
+}
+
+const accessCode = ref<string>('')
+
+const showAccessChallenge = computed<boolean>(() => {
+  return !usesExternalSchema.value
+    && internalFormKey.value !== ''
+    && formAccess.required.value
+    && formAccess.state.value !== 'authorized'
+})
+
+const accessErrorMessage = computed<string | null>(() => {
+  const code = formAccess.errorCode.value
+
+  if (code === null) {
+    return null
+  }
+
+  if (code === 'invalid_code') {
+    return t('renderer.access.invalidCode')
+  }
+
+  if (code === 'challenge_expired') {
+    return t('renderer.access.expired')
+  }
+
+  if (code === 'attempts_exceeded') {
+    return t('renderer.access.attemptsExceeded')
+  }
+
+  if (code === 'authorization_expired' || code === 'access_invalid' || code === 'access_required') {
+    return t('renderer.access.authorizationExpired')
+  }
+
+  if (code === 'rate_limited') {
+    return t('renderer.access.rateLimited')
+  }
+
+  return t('renderer.access.error')
+})
+
+async function verifyFormAccess(): Promise<void> {
+  await verifyFormForgeAccessAndLoadSchema(formAccess, accessCode.value, fetchInternalSchema).catch(() => {})
+  accessCode.value = ''
+}
+
+async function restartFormAccess(): Promise<void> {
+  await formAccess.startChallenge()
+}
 
 function getResolvedSchema(): FormForgeFormSchema | null {
   if (usesExternalSchema.value) {
@@ -364,7 +462,7 @@ watch(
     }
 
     const sanitizedValue = sanitizePayloadWithSchema(modelValue, schema)
-    if (areValuesEqual(modelValue, sanitizedValue)) {
+    if (areFormForgeRuntimeValuesEqual(modelValue, sanitizedValue)) {
       return
     }
 
@@ -428,436 +526,12 @@ const pageLogicByKey = computed<Record<string, ReturnType<typeof getPageLogic>>>
   return map
 })
 
-const hasPageLogicRules = computed<boolean>(() => {
-  return Object.values(pageLogicByKey.value).some((logic) => logic.rules.length > 0)
-})
-
-const fieldsByKey = computed<Record<string, FormForgeFieldSchema>>(() => {
-  const map: Record<string, FormForgeFieldSchema> = {}
-
-  for (const page of displayPages.value) {
-    for (const field of page.fields) {
-      map[field.field_key] = field
-    }
-  }
-
-  return map
-})
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false
-  }
-
-  if (typeof File !== 'undefined' && value instanceof File) {
-    return false
-  }
-
-  return true
-}
-
-function isEmptyValue(value: unknown): boolean {
-  if (value === undefined || value === null) {
-    return true
-  }
-
-  if (typeof value === 'string') {
-    return value.trim() === ''
-  }
-
-  if (Array.isArray(value)) {
-    return value.length === 0
-  }
-
-  if (isPlainObject(value)) {
-    if ('start' in value || 'end' in value) {
-      const rangeValue = value as { start?: unknown; end?: unknown }
-      return isEmptyValue(rangeValue.start) && isEmptyValue(rangeValue.end)
-    }
-
-    return Object.values(value).every((entry) => isEmptyValue(entry))
-  }
-
-  return false
-}
-
-function areValuesEqual(left: unknown, right: unknown): boolean {
-  if (Object.is(left, right)) {
-    return true
-  }
-
-  if (Array.isArray(left) && Array.isArray(right)) {
-    if (left.length !== right.length) {
-      return false
-    }
-
-    return left.every((leftItem, index) => areValuesEqual(leftItem, right[index]))
-  }
-
-  if (isPlainObject(left) && isPlainObject(right)) {
-    const leftKeys = Object.keys(left)
-    const rightKeys = Object.keys(right)
-
-    if (leftKeys.length !== rightKeys.length) {
-      return false
-    }
-
-    for (const key of leftKeys) {
-      if (!areValuesEqual(left[key], right[key])) {
-        return false
-      }
-    }
-
-    return true
-  }
-
-  return false
-}
-
-function compareValues(left: unknown, right: unknown): number | null {
-  if (typeof left === 'number' && typeof right === 'number') {
-    if (left < right) {
-      return -1
-    }
-
-    if (left > right) {
-      return 1
-    }
-
-    return 0
-  }
-
-  if (typeof left === 'string' && typeof right === 'string') {
-    const leftAsNumber = Number(left)
-    const rightAsNumber = Number(right)
-    if (Number.isFinite(leftAsNumber) && Number.isFinite(rightAsNumber)) {
-      if (leftAsNumber < rightAsNumber) {
-        return -1
-      }
-
-      if (leftAsNumber > rightAsNumber) {
-        return 1
-      }
-
-      return 0
-    }
-
-    const leftTime = Date.parse(left)
-    const rightTime = Date.parse(right)
-    if (!Number.isNaN(leftTime) && !Number.isNaN(rightTime)) {
-      if (leftTime < rightTime) {
-        return -1
-      }
-
-      if (leftTime > rightTime) {
-        return 1
-      }
-
-      return 0
-    }
-
-    if (left < right) {
-      return -1
-    }
-
-    if (left > right) {
-      return 1
-    }
-
-    return 0
-  }
-
-  return null
-}
-
-function getFieldStateValueByFieldKey(fieldKey: string): unknown {
-  const field = fieldsByKey.value[fieldKey]
-  if (field === undefined) {
-    return undefined
-  }
-
-  return formState.value[field.name]
-}
-
-function evaluateConditionClause(
-  clause: { field_key: string; operator: string; value: unknown }
-): boolean {
-  const actualValue = getFieldStateValueByFieldKey(clause.field_key)
-  const expectedValue = clause.value
-
-  if (clause.operator === 'eq') {
-    return areValuesEqual(actualValue, expectedValue)
-  }
-
-  if (clause.operator === 'neq') {
-    return !areValuesEqual(actualValue, expectedValue)
-  }
-
-  if (clause.operator === 'in') {
-    if (Array.isArray(expectedValue)) {
-      if (Array.isArray(actualValue)) {
-        return actualValue.some((item) => expectedValue.some((entry) => areValuesEqual(item, entry)))
-      }
-
-      return expectedValue.some((entry) => areValuesEqual(actualValue, entry))
-    }
-
-    if (Array.isArray(actualValue)) {
-      return actualValue.some((entry) => areValuesEqual(entry, expectedValue))
-    }
-
-    return areValuesEqual(actualValue, expectedValue)
-  }
-
-  if (clause.operator === 'not_in') {
-    return !evaluateConditionClause({
-      ...clause,
-      operator: 'in'
-    })
-  }
-
-  if (clause.operator === 'gt' || clause.operator === 'gte' || clause.operator === 'lt' || clause.operator === 'lte') {
-    const comparison = compareValues(actualValue, expectedValue)
-    if (comparison === null) {
-      return false
-    }
-
-    if (clause.operator === 'gt') {
-      return comparison > 0
-    }
-
-    if (clause.operator === 'gte') {
-      return comparison >= 0
-    }
-
-    if (clause.operator === 'lt') {
-      return comparison < 0
-    }
-
-    return comparison <= 0
-  }
-
-  if (clause.operator === 'contains') {
-    if (typeof actualValue === 'string') {
-      return actualValue.includes(String(expectedValue ?? ''))
-    }
-
-    if (Array.isArray(actualValue)) {
-      return actualValue.some((entry) => areValuesEqual(entry, expectedValue))
-    }
-
-    if (isPlainObject(actualValue) && typeof expectedValue === 'string') {
-      return expectedValue in actualValue
-    }
-
-    return false
-  }
-
-  if (clause.operator === 'not_contains') {
-    return !evaluateConditionClause({
-      ...clause,
-      operator: 'contains'
-    })
-  }
-
-  if (clause.operator === 'is_empty') {
-    return isEmptyValue(actualValue)
-  }
-
-  if (clause.operator === 'not_empty') {
-    return !isEmptyValue(actualValue)
-  }
-
-  return false
-}
-
-function evaluateCondition(
-  condition: { match: 'all' | 'any'; when: Array<{ field_key: string; operator: string; value: unknown }> }
-): boolean {
-  if (!Array.isArray(condition.when) || condition.when.length === 0) {
-    return false
-  }
-
-  if (condition.match === 'any') {
-    return condition.when.some((clause) => evaluateConditionClause(clause))
-  }
-
-  return condition.when.every((clause) => evaluateConditionClause(clause))
-}
-
-const runtimeConditions = computed<{
-  pages: Record<string, FormForgePageRuntimeState>
-  fields: Record<string, FormForgeFieldRuntimeState>
-}>(() => {
-  const schema = getResolvedSchema()
-  const pagesState: Record<string, FormForgePageRuntimeState> = {}
-  const fieldsState: Record<string, FormForgeFieldRuntimeState> = {}
-
-  for (const page of displayPages.value) {
-    pagesState[page.page_key] = {
-      visible: true,
-      disabled: false
-    }
-
-    for (const field of page.fields) {
-      fieldsState[field.field_key] = {
-        visible: true,
-        disabled: field.disabled === true,
-        required: field.required === true
-      }
-    }
-  }
-
-  const requiredByLogic = new Set<string>()
-
-  if (schema === null || hasPageLogicRules.value || !Array.isArray(schema.conditions)) {
-    for (const [pageKey, logic] of Object.entries(pageLogicByKey.value)) {
-      const page = displayPages.value.find((item) => item.page_key === pageKey)
-      if (page === undefined) {
-        continue
-      }
-
-      for (const rule of logic.rules) {
-        if (!evaluatePageLogicRule(rule, page, (field) => formState.value[field.name])) {
-          continue
-        }
-
-        for (const thenAction of rule.then) {
-          if (thenAction.action === 'require' && typeof thenAction.field_key === 'string' && thenAction.field_key !== '') {
-            requiredByLogic.add(thenAction.field_key)
-          }
-        }
-      }
-    }
-
-    for (const fieldKey of requiredByLogic) {
-      const fieldState = fieldsState[fieldKey]
-      if (fieldState !== undefined) {
-        fieldState.required = true
-      }
-    }
-
-    return {
-      pages: pagesState,
-      fields: fieldsState
-    }
-  }
-
-  const hasShowByPageKey = new Set<string>()
-  const hasShowByFieldKey = new Set<string>()
-
-  for (const condition of schema.conditions) {
-    if (condition.action !== 'show') {
-      continue
-    }
-
-    if (condition.target_type === 'page') {
-      hasShowByPageKey.add(condition.target_key)
-      continue
-    }
-
-    if (condition.target_type === 'field') {
-      hasShowByFieldKey.add(condition.target_key)
-    }
-  }
-
-  for (const pageKey of hasShowByPageKey) {
-    const pageState = pagesState[pageKey]
-    if (pageState !== undefined) {
-      pageState.visible = false
-    }
-  }
-
-  for (const fieldKey of hasShowByFieldKey) {
-    const fieldState = fieldsState[fieldKey]
-    if (fieldState !== undefined) {
-      fieldState.visible = false
-    }
-  }
-
-  for (const condition of schema.conditions) {
-    if (!evaluateCondition(condition)) {
-      continue
-    }
-
-    if (condition.target_type === 'page') {
-      const pageState = pagesState[condition.target_key]
-      if (pageState === undefined) {
-        continue
-      }
-
-      if (condition.action === 'show') {
-        pageState.visible = true
-      }
-
-      if (condition.action === 'hide' || condition.action === 'skip') {
-        pageState.visible = false
-      }
-
-      if (condition.action === 'disable') {
-        pageState.disabled = true
-      }
-
-      continue
-    }
-
-    if (condition.target_type !== 'field') {
-      continue
-    }
-
-    const fieldState = fieldsState[condition.target_key]
-    if (fieldState === undefined) {
-      continue
-    }
-
-    if (condition.action === 'show') {
-      fieldState.visible = true
-    }
-
-    if (condition.action === 'hide' || condition.action === 'skip') {
-      fieldState.visible = false
-    }
-
-    if (condition.action === 'disable') {
-      fieldState.disabled = true
-    }
-
-    if (condition.action === 'require') {
-      fieldState.required = true
-    }
-  }
-
-  for (const [pageKey, logic] of Object.entries(pageLogicByKey.value)) {
-    const page = displayPages.value.find((item) => item.page_key === pageKey)
-    if (page === undefined) {
-      continue
-    }
-
-    for (const rule of logic.rules) {
-      if (!evaluatePageLogicRule(rule, page, (field) => formState.value[field.name])) {
-        continue
-      }
-
-      for (const thenAction of rule.then) {
-        if (thenAction.action === 'require' && typeof thenAction.field_key === 'string' && thenAction.field_key !== '') {
-          requiredByLogic.add(thenAction.field_key)
-        }
-      }
-    }
-  }
-
-  for (const fieldKey of requiredByLogic) {
-    const fieldState = fieldsState[fieldKey]
-    if (fieldState !== undefined) {
-      fieldState.required = true
-    }
-  }
-
-  return {
-    pages: pagesState,
-    fields: fieldsState
-  }
-})
+const runtimeConditions = computed(() => resolveFormForgeRendererConditions(
+  getResolvedSchema(),
+  displayPages.value,
+  pageLogicByKey.value,
+  formState.value
+))
 
 const visiblePages = computed<FormForgePageSchema[]>(() => {
   return displayPages.value.filter((page) => isPageVisible(page))
@@ -1666,8 +1340,99 @@ async function onSubmit(): Promise<void> {
 </script>
 
 <template>
+  <UCard
+    v-if="showAccessChallenge"
+    class="formforge"
+    variant="subtle"
+  >
+    <template #header>
+      <div class="ff:formforge:stack-1">
+        <p class="ff:formforge:text-base ff:formforge:weight-600 ff:formforge:text-default">
+          {{ t('renderer.access.title') }}
+        </p>
+        <p class="ff:formforge:text-sm ff:formforge:text-muted">
+          {{ t('renderer.access.description') }}
+        </p>
+      </div>
+    </template>
+
+    <div class="ff:formforge:stack-4">
+      <UAlert
+        v-if="formAccess.state.value === 'loading'"
+        color="neutral"
+        variant="soft"
+        :title="t('renderer.access.starting')"
+        aria-live="polite"
+      />
+
+      <div
+        v-if="accessErrorMessage !== null"
+        role="alert"
+        aria-live="assertive"
+      >
+        <UAlert
+          color="error"
+          variant="soft"
+          icon="i-lucide-triangle-alert"
+          :title="accessErrorMessage"
+        />
+      </div>
+
+      <UAlert
+        v-if="formAccess.state.value === 'verifying'"
+        color="neutral"
+        variant="soft"
+        :title="t('renderer.access.verifying')"
+        aria-live="polite"
+      />
+
+      <UForm
+        v-if="formAccess.state.value === 'challenge' || formAccess.state.value === 'verifying'"
+        :state="{ code: accessCode }"
+        class="ff:formforge:stack-4"
+        @submit="verifyFormAccess"
+      >
+        <UFormField
+          name="code"
+          :label="t('renderer.access.label')"
+          required
+        >
+          <UInput
+            v-model="accessCode"
+            type="password"
+            maxlength="255"
+            autocomplete="off"
+            :disabled="formAccess.loading.value"
+            :placeholder="t('renderer.access.placeholder')"
+            :ui="{ base: 'ff:formforge:w-full' }"
+          />
+        </UFormField>
+
+        <UButton
+          type="submit"
+          :loading="formAccess.loading.value"
+          :disabled="formAccess.loading.value || accessCode.trim() === ''"
+        >
+          {{ t('renderer.access.continue') }}
+        </UButton>
+      </UForm>
+
+      <UButton
+        v-if="formAccess.state.value === 'expired' || formAccess.state.value === 'error'"
+        type="button"
+        :loading="formAccess.loading.value"
+        :disabled="formAccess.loading.value"
+        @click="restartFormAccess"
+      >
+        {{ t('renderer.access.restart') }}
+      </UButton>
+    </div>
+  </UCard>
+
   <UForm
+    v-else
     ref="rendererForm"
+    class="formforge"
     :state="formState"
     :schema="getResolvedZodSchema()"
     :validate="props.validate"
@@ -1675,7 +1440,7 @@ async function onSubmit(): Promise<void> {
     @submit="onSubmit"
     @error="onFormError"
   >
-    <div class="space-y-6">
+    <div class="ff:formforge:stack-6">
       <UProgress
         v-if="shouldShowProgress"
         :model-value="progressValue"
@@ -1712,7 +1477,7 @@ async function onSubmit(): Promise<void> {
         :title="t('renderer.alert.fixFields')"
       >
         <template #description>
-          <ul class="list-disc space-y-1 pl-5">
+          <ul class="ff:formforge:list-disc ff:formforge:stack-1 ff:formforge:pl-5">
             <li
               v-for="(error, index) in rendererErrors"
               :key="`${error.name ?? error.id ?? 'form'}-${index}`"
@@ -1740,9 +1505,9 @@ async function onSubmit(): Promise<void> {
 
       <div
         v-if="requiresSubmissionCode"
-        class="space-y-2 rounded-xl border border-muted bg-elevated/40 p-4"
+        class="ff:formforge:stack-2 ff:formforge:rounded-xl ff:formforge:border-thin ff:formforge:border-muted ff:formforge:bg-elevated/40 ff:formforge:p-4"
       >
-        <p class="text-sm font-medium text-default">
+        <p class="ff:formforge:text-sm ff:formforge:weight-500 ff:formforge:text-default">
           {{ t('renderer.submissionCodeLabel') }}
         </p>
         <UInput
@@ -1756,7 +1521,7 @@ async function onSubmit(): Promise<void> {
       <FormForgeRendererPage
         v-for="page in renderedPages"
         :key="page.page_key"
-        class="space-y-4"
+        class="ff:formforge:stack-4"
         @focusin="setActivePage(page.page_key)"
         @pointerdown="setActivePage(page.page_key)"
       >
@@ -1771,6 +1536,7 @@ async function onSubmit(): Promise<void> {
           :address-fields="addressFieldDefinitions(field)"
           :required="isFieldRequired(field)"
           :disabled="isFieldDisabled(field, page)"
+          :locale="locale"
           @update:model-value="(nextValue) => onFieldModelUpdate(field, nextValue)"
           @blur="() => onFieldBlur(field.name)"
         />
@@ -1778,7 +1544,7 @@ async function onSubmit(): Promise<void> {
 
       <div
         v-if="shouldShowNavigation"
-        class="flex items-center justify-between gap-2"
+        class="ff:formforge:flex ff:formforge:items-center ff:formforge:justify-between ff:formforge:gap-2"
       >
         <UButton
           type="button"
@@ -1811,7 +1577,7 @@ async function onSubmit(): Promise<void> {
 
       <div
         v-else-if="shouldShowSubmit"
-        class="flex justify-end"
+        class="ff:formforge:flex ff:formforge:justify-end"
       >
         <UButton
           type="submit"

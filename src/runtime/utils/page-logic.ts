@@ -135,16 +135,25 @@ export function normalizePageLogic(value: unknown): FormForgePageLogic {
 
   const candidate = value as Partial<FormForgePageLogic>
   const rules = Array.isArray(candidate.rules) ? candidate.rules : []
+  const keys = new Set(rules.map(rule => rule?.rule_key))
 
   return {
+    ...candidate,
     version: typeof candidate.version === 'number' && Number.isFinite(candidate.version) ? candidate.version : 1,
     rules: rules
       .filter((rule): rule is FormForgePageLogicRule => rule !== null && typeof rule === 'object' && !Array.isArray(rule))
-      .map((rule) => normalizePageLogicRule(rule))
+      .map((rule, index) => {
+        const normalized = normalizePageLogicRule(rule, index)
+        if (!rule.rule_key) {
+          while (keys.has(normalized.rule_key)) normalized.rule_key += '_'
+          keys.add(normalized.rule_key)
+        }
+        return normalized
+      })
   }
 }
 
-export function normalizePageLogicRule(value: Partial<FormForgePageLogicRule>): FormForgePageLogicRule {
+export function normalizePageLogicRule(value: Partial<FormForgePageLogicRule>, index = 0): FormForgePageLogicRule {
   const when = Array.isArray(value.when) ? value.when : []
   const nextWhen = when
     .filter((clause): clause is FormForgePageLogicClause => clause !== null && typeof clause === 'object' && !Array.isArray(clause))
@@ -155,11 +164,12 @@ export function normalizePageLogicRule(value: Partial<FormForgePageLogicRule>): 
     : [thenSource]
 
   return {
+    ...value,
     rule_key: typeof value.rule_key === 'string' && value.rule_key !== ''
       ? value.rule_key
-      : `lr_${Math.random().toString(36).slice(2, 8)}`,
+      : `lr_legacy_${index + 1}`,
     match: value.match === 'any' ? 'any' : 'all',
-    when: nextWhen.length > 0 ? nextWhen : [createPageLogicRule().when[0]],
+    when: nextWhen.length > 0 ? nextWhen : [normalizePageLogicClause({})],
     then: (() => {
       const normalizedThen = thenList
         .filter((entry): entry is Partial<FormForgePageLogicThen> | undefined => entry !== null && entry !== '')
@@ -188,6 +198,7 @@ export function normalizePageLogicRule(value: Partial<FormForgePageLogicRule>): 
 
 export function normalizePageLogicClause(value: Partial<FormForgePageLogicClause>): FormForgePageLogicClause {
   return {
+    ...value,
     field_key: typeof value.field_key === 'string' ? value.field_key : '',
     operator: isPageLogicOperator(value.operator) ? value.operator : 'eq',
     value: value.value ?? null
@@ -196,6 +207,7 @@ export function normalizePageLogicClause(value: Partial<FormForgePageLogicClause
 
 export function normalizePageLogicThen(value: Partial<FormForgePageLogicThen> | undefined): FormForgePageLogicThen {
   return {
+    ...value,
     action: value?.action === 'goto_block' ? 'goto_block' : 'require',
     field_key: typeof value?.field_key === 'string' ? value.field_key : null,
     block_index: normalizeNullableBlockIndex(value?.block_index)
@@ -204,6 +216,7 @@ export function normalizePageLogicThen(value: Partial<FormForgePageLogicThen> | 
 
 export function normalizePageLogicFallback(value: Partial<FormForgePageLogicFallback> | undefined): FormForgePageLogicFallback {
   return {
+    ...value,
     action: value?.action === 'goto_block' ? 'goto_block' : 'next',
     block_index: normalizeNullableBlockIndex(value?.block_index)
   }
@@ -230,8 +243,7 @@ export function ensurePageLogic(page: FormForgePageSchema): FormForgePageLogic {
 }
 
 export function getPageLogic(page: FormForgePageSchema): FormForgePageLogic {
-  const meta = ensurePageMeta(page)
-  return normalizePageLogic(meta.logic as unknown)
+  return normalizePageLogic(page.meta?.logic)
 }
 
 export function getPageLogicRuleQuestions(page: FormForgePageSchema): FormForgeFieldSchema[] {
@@ -420,7 +432,7 @@ function ensurePageMeta(page: FormForgePageSchema): Record<string, unknown> {
   return page.meta as Record<string, unknown>
 }
 
-function isPageLogic(value: unknown): value is FormForgePageLogic {
+export function isPageLogic(value: unknown): value is FormForgePageLogic {
   return value !== null && typeof value === 'object' && !Array.isArray(value) && Array.isArray((value as FormForgePageLogic).rules)
 }
 

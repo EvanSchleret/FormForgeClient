@@ -22,6 +22,7 @@ export interface UseFormForgeManagementOptions {
 }
 
 export interface UseFormForgeManagementMutationInputOptions {
+  ifMatch?: string
   idempotencyKey?: string
   endpoint?: string
   scope?: FormForgeScope
@@ -91,6 +92,7 @@ export function useFormForgeManagement(options: UseFormForgeManagementOptions = 
     }
 
     return {
+      ifMatch: options?.ifMatch,
       idempotencyKey: options?.idempotencyKey,
       endpoint: options?.endpoint ?? undefined,
       scope: options?.scope ?? undefined
@@ -254,6 +256,9 @@ export function useFormForgeManagement(options: UseFormForgeManagementOptions = 
     publishForm,
     unpublishForm,
     deleteForm,
+    getPublishedForm: (key: string) => withLoading(() => client.getPublishedForm(key, {
+      endpoint: options.endpoint, scope: options.scope
+    })),
     getRevisions,
     getDiff
   }

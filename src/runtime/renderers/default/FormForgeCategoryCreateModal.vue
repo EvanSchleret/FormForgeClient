@@ -2,17 +2,23 @@
 import { computed, ref } from '#imports'
 import { useFormForgeCategory } from '../../composables/useFormForgeCategory'
 import { useFormForgeI18n } from '../../composables/useFormForgeI18n'
-import type { FormForgeCategory } from '../../types'
+import type { FormForgeCategory, FormForgeClient, FormForgeClientConfig, FormForgeScope } from '../../types'
 
 interface Props {
   locale?: string
   endpoint?: string
+  scope?: FormForgeScope
+  client?: FormForgeClient
+  clientConfig?: FormForgeClientConfig
   categoryRouteKey?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
   locale: undefined,
   endpoint: undefined,
+  scope: undefined,
+  client: undefined,
+  clientConfig: undefined,
   categoryRouteKey: undefined
 })
 
@@ -26,6 +32,9 @@ const { t } = useFormForgeI18n({
 const categoryManager = useFormForgeCategory({
   immediate: false,
   endpoint: props.endpoint,
+  scope: props.scope,
+  client: props.client,
+  clientConfig: props.clientConfig,
   categoryRouteKey: props.categoryRouteKey
 })
 
@@ -85,9 +94,10 @@ async function submit(): Promise<void> {
     :title="t('builder.categoryModal.title')"
     :description="t('builder.categoryModal.description')"
     :dismissible="true"
+    :ui="{ content: 'formforge' }"
   >
     <template #body>
-      <div class="space-y-4">
+      <div class="ff:formforge:stack-4">
         <UAlert
           v-if="submitError !== null"
           color="error"
@@ -117,11 +127,11 @@ async function submit(): Promise<void> {
           />
         </UFormField>
 
-        <div class="flex items-center justify-between rounded-lg border border-default px-3 py-2">
-          <div class="flex items-center gap-2 text-sm text-toned">
+        <div class="ff:formforge:flex ff:formforge:items-center ff:formforge:justify-between ff:formforge:rounded-lg ff:formforge:border-thin ff:formforge:border-default ff:formforge:px-3 ff:formforge:py-2">
+          <div class="ff:formforge:flex ff:formforge:items-center ff:formforge:gap-2 ff:formforge:text-sm ff:formforge:text-toned">
             <UIcon
               name="i-lucide-circle-check-big"
-              class="size-4"
+              class="ff:formforge:size-4"
             />
             <span>{{ t('builder.categoryModal.activeLabel') }}</span>
           </div>
@@ -131,7 +141,7 @@ async function submit(): Promise<void> {
     </template>
 
     <template #footer>
-      <div class="flex w-full justify-end gap-2">
+      <div class="ff:formforge:flex ff:formforge:w-full ff:formforge:justify-end ff:formforge:gap-2">
         <UButton
           color="neutral"
           variant="ghost"

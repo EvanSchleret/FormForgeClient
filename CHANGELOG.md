@@ -4,6 +4,240 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog.
 
+## v3.0.1 - 2026-12-17
+
+### v3.0.1
+
+#### ✨ Highlights
+
+##### 🌟 Open legacy forms without triggering autosave
+
+Enable autosave as soon as the builder mounts. Opening a saved form, selecting a question or leaving an unchanged field sends no write request. The editor starts with `dirty === false` and `saveStatus === 'idle'`. Use `hasUnpublishedChanges` separately to show a draft awaiting publication.
+
+```vue
+<FormForgeBuilder
+  load-form-key="contact"
+  autosave
+  autosave-on-blur
+  :autosave-delay="1200"
+/>
+```
+Editing only the title sends a PATCH containing only `title`, even when the editor fills in missing settings for older questions. Programmatic edits still trigger autosave without a click or keystroke.
+
+##### 📦 Upgrade from 3.0.0
+
+```sh
+bun add @evanschleret/formforgeclient@3.0.1
+```
+No backend changes or database migrations are required for this patch. Remove any workaround that delays autosave until the first interaction. Keep existing navigation guards and explicit confirmation for sensitive settings.
+
+#### 🐛 Bug Fixes
+
+- **Editor** — Normalize definitions before tracking changes, ignore object key order and preserve meaningful list order. Pending saves keep their original scope and revision when switching forms. Late responses cannot replace a newer definition. [(dc37c67)](https://github.com/EvanSchleret/FormForgeClient/commit/dc37c672f49b7f0b0c8ba2c5e15151e8672e9687)
+- **Uploads** — Preview legacy file fields with `accept: null` without a validation error. [(2901471)](https://github.com/EvanSchleret/FormForgeClient/commit/290147191ba7b4555d79e9ec8e2c02d4c13cd21e)
+
+#### ❤️ Contributors
+
+- @EvanSchleret
+
+Full Changelog: [v3.0.0...v3.0.1](https://github.com/EvanSchleret/FormForgeClient/compare/v3.0.0...v3.0.1)
+
+## v3.0.0 - 2026-12-17
+
+### v3.0.0
+
+#### ✨ Highlights
+
+##### 🌟 Save drafts and publish after review
+
+The builder and standalone settings share a save queue. Editors can see unsaved changes, pending writes, offline status and conflicts. Publication waits for confirmed saves. New edits made during a request stay in the editor.
+
+```vue
+<FormForgeBuilder
+  load-form-key="contact"
+  autosave
+  autosave-on-blur
+  :autosave-delay="1200"
+/>
+```
+Builder autosave defaults to five seconds. Standalone settings use explicit saves by default. Keep a manual save action available for access codes, submission codes and API settings.
+
+##### 📦 Breaking changes and upgrade
+
+Install `@evanschleret/formforgeclient@^3.0.0` with FormForge 3.0 and its database migration. Follow the [3.0 migration guide](https://formforge.schleret.ch/docs/getting-started/migration-v3).
+
+- Load working definitions through management. Supply the working token as `ifMatch` for custom mutations. Add `getPublishedForm` to custom clients and mocks.
+- Autosave never publishes. Legacy `autoPublishOnSave` and `defaultPublished` can publish on explicit save.
+- Handle rejected editor promises. Await `canLeave()` before changing forms or closing a panel. Remove duplicate timers and route guards.
+- On 409 retain local edits and compare the current working revision. Retry a lost response with the same idempotency key and original token.
+
+#### 🚀 Features
+
+- **Editor** — Share autosave, expose typed status and retry controls, preserve edits across pending requests and support explicit restore, discard and publication. [(4c7b270)](https://github.com/EvanSchleret/FormForgeClient/commit/4c7b270)
+
+#### 🐛 Bug Fixes
+
+- **Uploads** — Correct the deprecation warning for `staged` and `direct`. Both remain available in 3.0 for compatibility. Use `managed` for new integrations. [(a84e083)](https://github.com/EvanSchleret/FormForgeClient/commit/a84e083)
+
+#### ❤️ Contributors
+
+- @EvanSchleret
+
+Full Changelog: [v2.6.1...v3.0.0](https://github.com/EvanSchleret/FormForgeClient/compare/v2.6.1...v3.0.0)
+
+## v2.6.1 - 2026-12-08
+
+### v2.6.1
+
+#### ✨ Highlights
+
+##### 📎 Reliable multiple file uploads
+
+Managed multipart submissions now send multiple-file fields using array keys. PHP and Laravel can receive every selected file, including when a multiple-file field contains only one file.
+
+#### 🐛 Bug Fixes
+
+- **Uploads**: serialize multiple files with `fieldName[]` while preserving `fieldName` for single-file fields. [(3a5e882)](https://github.com/EvanSchleret/FormForgeClient/commit/3a5e882)
+
+#### ❤️ Contributors
+
+- @EvanSchleret
+
+Full Changelog: [v2.6.0...v2.6.1](https://github.com/EvanSchleret/FormForgeClient/compare/v2.6.0...v2.6.1)
+
+## v2.6.0 - 2026-12-08
+
+### v2.6.0
+
+#### ✨ Highlights
+
+##### 📤 Managed uploads by default
+
+Form submissions now use managed uploads by default. Applications that explicitly select `staged` or `direct` uploads can continue to use them, but those modes are deprecated and will be removed in version 3.0.0.
+
+##### 📏 File upload limits
+
+Configure file limits in the builder and validate file size and count limits before submission. Form-wide limits are also available through the form schema.
+
+#### 🚀 Features
+
+- **Uploads**: use managed uploads by default and warn when deprecated `staged` or `direct` modes are selected. [(25793d8)](https://github.com/EvanSchleret/FormForgeClient/commit/25793d8)
+- **Uploads**: configure file limits in the builder and validate file and submission-wide limits. [(a0b9df7)](https://github.com/EvanSchleret/FormForgeClient/commit/a0b9df7)
+
+#### ❤️ Contributors
+
+- @EvanSchleret
+
+Full Changelog: [v2.5.0...main](https://github.com/EvanSchleret/FormForgeClient/compare/v2.5.0...main)
+
+## v2.5.0 - 2026-10-25
+
+### v2.5.0
+
+#### ✨ Highlights
+
+##### ⚙️ Standalone form settings
+
+Use `FormForgeSettings` on a dedicated page to load and save a form’s settings without embedding the settings UI in `FormForgeBuilder`.
+
+```vue
+<FormForgeSettings form-key="customer-survey" />
+
+
+
+```
+##### 🔐 Protected form rendering
+
+`FormForgeRenderer` now checks whether access is required before loading the form schema. When protection is enabled, it displays the challenge first and loads the form after successful verification. Existing `submission_code` behavior remains available for protecting submissions.
+
+##### 🌍 Normalized, localized address countries
+
+Address country values are normalized to country codes, with translated, searchable country names in the renderer.
+
+#### 🚀 Features
+
+- **Settings**: expose the standalone `FormForgeSettings` component and `useFormForgeSettings` composable ([ (22d8c22) ](https://github.com/EvanSchleret/FormForgeClient/commit/22d8c2217745915c84c0735ab7a29bbaae91204e))
+- **Renderer**: add the access challenge flow and load protected schemas only after authorization ([ (3f7b54c) ](https://github.com/EvanSchleret/FormForgeClient/commit/3f7b54c052ea70effd66761d320d27ee0e696b97))
+- **Address field**: normalize country values and show localized country options ([ (8edb225) ](https://github.com/EvanSchleret/FormForgeClient/commit/8edb2253bb7eafb52344f53a75a87f8182cbc5b8))
+
+#### 🐛 Bug Fixes
+
+- **Builder**: assign a default page title when creating or repairing pages in the form draft ([ (16785d0) ](https://github.com/EvanSchleret/FormForgeClient/commit/16785d035a8505c93f1407760fddaea10a6dd3e1))
+
+#### ❤️ Contributors
+
+- @EvanSchleret
+
+Full Changelog: [v2.4.0...v2.5.0](https://github.com/EvanSchleret/FormForgeClient/compare/v2.4.0...v2.5.0)
+
+## v2.4.1 - 2026-10-25
+
+**Full Changelog**: https://github.com/EvanSchleret/FormForgeClient/compare/v2.4.0...v2.4.1
+
+## v2.4.0 - 2026-10-25
+
+### v2.4.0
+
+#### ✨ Highlights
+
+##### 📊 Typed statistics client
+
+FormForgeClient can now retrieve form statistics with typed totals, response time series, and question level aggregates. Use `useFormForgeStatistics` to fetch the data on demand and refresh it with query filters.
+
+```ts
+const { statistics, fetchStatistics } = useFormForgeStatistics({
+  key: 'customer-survey',
+  query: { version: '2', granularity: 'week', timezone: 'Europe/Zurich' },
+  immediate: false
+})
+
+await fetchStatistics()
+
+
+
+
+
+```
+##### 🎨 Host theme compatibility
+
+FormForge renderer styles now stay scoped to FormForge and follow the host application’s Nuxt UI theme. This prevents the package from changing global styles in the integrating application.
+
+#### 🚀 Features
+
+- **Statistics**: Add a typed statistics API helper, `getFormStatistics` client method, and `useFormForgeStatistics` composable. ([#39](https://github.com/EvanSchleret/FormForgeClient/pull/39)) [(5f3bc02)](https://github.com/EvanSchleret/FormForgeClient/commit/5f3bc0256cc66bedaa123a77b727b6b8e350e9b0)
+
+#### 🐛 Bug Fixes
+
+- **Builder**: Keep dropdown menus readable by sizing the question picker to its trigger and giving the icon menu a minimum width. ([#39](https://github.com/EvanSchleret/FormForgeClient/pull/39)) [(199a1c7)](https://github.com/EvanSchleret/FormForgeClient/commit/199a1c72304f532b57d55c3cfd1f62b88657f670)
+- **Statistics**: Preserve the response type and API error details when statistics requests fail. ([#39](https://github.com/EvanSchleret/FormForgeClient/pull/39)) [(bb671d5)](https://github.com/EvanSchleret/FormForgeClient/commit/bb671d549a04ad04716319dd1d1867c22d3b3df1)
+- **Styles**: Scope FormForge styles to its own root and use host theme tokens without importing the host UI stylesheet. ([#39](https://github.com/EvanSchleret/FormForgeClient/pull/39)) [(f7ea093)](https://github.com/EvanSchleret/FormForgeClient/commit/f7ea093e1d77fc5d0a3af7e4e3cbe86a8db2e7ad), [(21d6c1e)](https://github.com/EvanSchleret/FormForgeClient/commit/21d6c1ef14a522017e88e54539ee7b73ff2971f1)
+
+#### ❤️ Contributors
+
+- @EvanSchleret
+
+Full Changelog: [v2.3.2...v2.4.0](https://github.com/EvanSchleret/FormForgeClient/compare/v2.3.2...v2.4.0)
+
+## v2.3.2 - 2026-09-30
+
+### v2.3.2
+
+#### ✨ Highlights
+
+##### 🔐 Patched Nuxt security dependencies
+
+The client now requires Nuxt 4.5.1 or later and locks to Nuxt 4.5.2 and Nuxt DevTools 3.4.2.
+
+#### 🐛 Bug Fixes
+
+- **Dependencies**: raise the Nuxt and `@nuxt/kit` minimum versions to 4.5.1 and update the lockfile to patched Nuxt and DevTools releases ([#36](https://github.com/EvanSchleret/FormForgeClient/pull/36)) ([(61f8736)](https://github.com/EvanSchleret/FormForgeClient/commit/61f8736))
+
+#### ❤️ Contributors
+
+- @EvanSchleret
+
+Full Changelog: [v2.3.1...v2.3.2](https://github.com/EvanSchleret/FormForgeClient/compare/v2.3.1...v2.3.2)
+
 ## v2.3.1 - 2026-07-21
 
 ### ✨ Highlights
@@ -39,6 +273,12 @@ File fields now support accepted types, per-file size limits, maximum file count
   max_files: 3,
   max_total_size: 10_000_000
 }
+
+
+
+
+
+
 
 
 ```
@@ -151,7 +391,7 @@ The builder now includes an **Add page** action in both layouts. New blocks are 
 
 - @EvanSchleret
 
-Full Changelog: [[v2.0.1...v2.0.2](https://github.com/EvanSchleret/FormForgeClient/compare/v2.0.1...v2.0.2)](https://github.com/EvanSchleret/FormForgeClient/compare/v2.0.1...v2.0.2)
+Full Changelog: \[[v2.0.1...v2.0.2](https://github.com/EvanSchleret/FormForgeClient/compare/v2.0.1...v2.0.2)\](https://github.com/EvanSchleret/FormForgeClient/compare/v2.0.1...v2.0.2)
 
 ## v2.0.1 - 2026-07-01
 

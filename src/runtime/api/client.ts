@@ -1,4 +1,7 @@
 import type {
+  FormForgeAccessAuthorizationResponse,
+  FormForgeAccessChallengeResponse,
+  FormForgeAccessStatusResponse,
   FormForgeCategory,
   FormForgeCategoryCreateInput,
   FormForgeCategoryListQuery,
@@ -25,14 +28,18 @@ import type {
   FormForgeStageUploadInput,
   FormForgeStagedUploadResponse,
   FormForgeSubmitInput,
-  FormForgeSubmissionResponse
+  FormForgeSubmissionResponse,
+  FormForgeStatisticsQuery,
+  FormForgeStatisticsResponse
 } from '../types'
-import { createFormForgeHttpAdapter } from './http'
+import { createFormForgeHttpAdapter, resolveBaseURL } from './http'
+import { createFormForgeAccessChallenge, fetchFormForgeAccessStatus, verifyFormForgeAccessChallenge } from './access'
 import { deleteCurrentFormForgeDraft, fetchCurrentFormForgeDraft, saveFormForgeDraft } from './drafts'
-import { fetchFormForgeDiff, fetchFormForgeFormRoute, fetchFormForgeForms, fetchFormForgeRevisions, createFormForgeForm, deleteFormForgeForm, patchFormForgeForm, publishFormForgeForm, type FormForgeManagementRequestOptions, type FormForgeMutationOptions, unpublishFormForgeForm } from './management'
+import { fetchFormForgePublished, fetchFormForgeDiff, fetchFormForgeFormRoute, fetchFormForgeForms, fetchFormForgeRevisions, createFormForgeForm, deleteFormForgeForm, patchFormForgeForm, publishFormForgeForm, type FormForgeManagementRequestOptions, type FormForgeMutationOptions, unpublishFormForgeForm } from './management'
 import { createFormForgeCategory, deleteFormForgeCategory, fetchFormForgeCategories, fetchFormForgeCategory, fetchFormForgeCategoryRoute, patchFormForgeCategory } from './categories'
 import { fetchFormForgeSchema, fetchFormForgeSchemaVersion, fetchFormForgeSchemaVersions, resolveFormForgeSchema } from './schema'
 import { deleteFormForgeResponse, fetchFormForgeResponse, fetchFormForgeResponses } from './responses'
+import { fetchFormForgeStatistics } from './statistics'
 import { submitFormForgeJson, submitFormForgeMultipart } from './submission'
 import { stageFormForgeUpload } from './upload'
 import type { FormForgeRequestOptions } from './request'
@@ -47,12 +54,16 @@ export interface FormForgeSubmitMultipartOptions extends FormForgeRequestOptions
 }
 
 export type FormForgeSchemaRequestOptions = FormForgeRequestOptions
-export type FormForgeDraftRequestOptions = FormForgeRequestOptions
+export type FormForgeDraftRequestOptions = Omit<FormForgeRequestOptions, 'accessToken'>
 export type FormForgeResponsesRequestOptions = FormForgeRequestOptions
+export type FormForgeStatisticsRequestOptions = FormForgeRequestOptions
 export type FormForgeCategoryRequestOptions = FormForgeRequestOptions
 
 export interface FormForgeClient {
   config: Readonly<FormForgeClientConfig>
+  getAccessStatus(key: string, options?: FormForgeSchemaRequestOptions): Promise<FormForgeAccessStatusResponse>
+  createAccessChallenge(key: string, options?: FormForgeSchemaRequestOptions): Promise<FormForgeAccessChallengeResponse>
+  verifyAccessChallenge(key: string, challengeId: string, code: string, options?: FormForgeSchemaRequestOptions): Promise<FormForgeAccessAuthorizationResponse>
   getForm(key: string, options?: FormForgeSchemaRequestOptions): Promise<FormForgeFormSchema>
   getFormVersions(key: string, options?: FormForgeSchemaRequestOptions): Promise<FormForgeSchemaVersionsResponse>
   getFormVersion(key: string, version: string, options?: FormForgeSchemaRequestOptions): Promise<FormForgeFormSchema>
@@ -70,9 +81,11 @@ export interface FormForgeClient {
   ): Promise<FormForgeResponsesListResponse>
   getResponse(key: string, submissionId: string, options?: FormForgeResponsesRequestOptions): Promise<FormForgeJsonObject>
   deleteResponse(key: string, submissionId: string, options?: FormForgeResponsesRequestOptions): Promise<FormForgeJsonObject>
+  getFormStatistics(key: string, query: FormForgeStatisticsQuery, options?: FormForgeStatisticsRequestOptions): Promise<FormForgeStatisticsResponse>
   listForms(includeDeleted?: boolean, options?: FormForgeManagementRequestOptions): Promise<FormForgeManagementForm[]>
   listFormRoute(routeKey: string, options?: FormForgeManagementRequestOptions): Promise<FormForgeManagementForm[]>
   createForm(input: FormForgeManagementCreateInput, options?: FormForgeMutationOptions): Promise<FormForgeManagementForm>
+  getPublishedForm(key: string, options?: FormForgeRequestOptions): Promise<FormForgeManagementForm>
   patchForm(key: string, input: FormForgeManagementPatchInput, options?: FormForgeMutationOptions): Promise<FormForgeManagementForm>
   publishForm(key: string, options?: FormForgeMutationOptions): Promise<FormForgeManagementForm>
   unpublishForm(key: string, options?: FormForgeMutationOptions): Promise<FormForgeManagementForm>
@@ -151,7 +164,7 @@ class FormForgeClientImpl implements FormForgeClient {
     }
   }
 
-  private resolveRequestScope(scope: FormForgeScope | undefined): FormForgeResolvedScope | undefined {
+  resolveRequestScope(scope: FormForgeScope | undefined): FormForgeResolvedScope | undefined {
     const targetScope: FormForgeScope | undefined = scope ?? this.config.defaultScope
 
     if (targetScope === undefined) {
@@ -178,6 +191,23 @@ class FormForgeClientImpl implements FormForgeClient {
       ...(resolvedScope === undefined ? {} : { scope: resolvedScope }),
       ...(resolvedLocale === undefined ? {} : { locale: resolvedLocale })
     }
+  }
+
+  async getAccessStatus(key: string, options: FormForgeSchemaRequestOptions = {}): Promise<FormForgeAccessStatusResponse> {
+    return fetchFormForgeAccessStatus(this.http, key, this.withRequestScope(options))
+  }
+
+  async createAccessChallenge(key: string, options: FormForgeSchemaRequestOptions = {}): Promise<FormForgeAccessChallengeResponse> {
+    return createFormForgeAccessChallenge(this.http, key, this.withRequestScope(options))
+  }
+
+  async verifyAccessChallenge(
+    key: string,
+    challengeId: string,
+    code: string,
+    options: FormForgeSchemaRequestOptions = {}
+  ): Promise<FormForgeAccessAuthorizationResponse> {
+    return verifyFormForgeAccessChallenge(this.http, key, challengeId, code, this.withRequestScope(options))
   }
 
   async getForm(key: string, options: FormForgeSchemaRequestOptions = {}): Promise<FormForgeFormSchema> {
@@ -248,6 +278,14 @@ class FormForgeClientImpl implements FormForgeClient {
     return deleteFormForgeResponse(this.http, key, submissionId, this.withRequestScope(options))
   }
 
+  async getFormStatistics(
+    key: string,
+    query: FormForgeStatisticsQuery,
+    options: FormForgeStatisticsRequestOptions = {}
+  ): Promise<FormForgeStatisticsResponse> {
+    return fetchFormForgeStatistics(this.http, key, query, this.withRequestScope(options))
+  }
+
   async listForms(includeDeleted: boolean = false, options: FormForgeManagementRequestOptions = {}): Promise<FormForgeManagementForm[]> {
     return fetchFormForgeForms(this.http, includeDeleted, this.withRequestScope(options))
   }
@@ -258,6 +296,10 @@ class FormForgeClientImpl implements FormForgeClient {
 
   async createForm(input: FormForgeManagementCreateInput, options: FormForgeMutationOptions = {}): Promise<FormForgeManagementForm> {
     return createFormForgeForm(this.http, input, this.withRequestScope(options))
+  }
+
+  async getPublishedForm(key: string, options: FormForgeRequestOptions = {}): Promise<FormForgeManagementForm> {
+    return fetchFormForgePublished(this.http, key, this.withRequestScope(options))
   }
 
   async patchForm(key: string, input: FormForgeManagementPatchInput, options: FormForgeMutationOptions = {}): Promise<FormForgeManagementForm> {
@@ -327,4 +369,26 @@ class FormForgeClientImpl implements FormForgeClient {
 
 export function createFormForgeClient(config: FormForgeClientConfig = {}): FormForgeClient {
   return new FormForgeClientImpl(config)
+}
+
+export function captureEditorConnection(client: FormForgeClient, endpoint?: string, scope?: FormForgeScope) {
+  const native = client instanceof FormForgeClientImpl
+  let resolved
+  try {
+    resolved = native ? client.resolveRequestScope(scope) : scope
+  } catch (error) {
+    return {
+      get client(): FormForgeClient { throw error },
+      request: { endpoint, scope },
+      baseURL: undefined
+    }
+  }
+  const target = typeof resolved === 'object' ? { prefix: resolved.prefix, params: { ...resolved.params } } : resolved
+  const config = client.config
+  const baseURL = native && config.baseURL ? resolveBaseURL(config.baseURL, config.baseURLParams) : undefined
+  return {
+    client: baseURL && baseURL !== config.baseURL ? createFormForgeClient({ ...config, baseURL }) : client,
+    request: { endpoint, scope: target },
+    baseURL
+  }
 }

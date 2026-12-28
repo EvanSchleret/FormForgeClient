@@ -1,6 +1,6 @@
 {
   "name": "@evanschleret/formforgeclient",
-  "version": "2.3.1",
+  "version": "3.0.1",
   "description": "Nuxt module and runtime client for FormForge",
   "license": "MIT",
   "type": "module",
@@ -30,36 +30,42 @@
   "scripts": {
     "build": "nuxt-module-build build",
     "dev": "nuxt-module-build build --stub",
+    "dev:prepare": "nuxt prepare playground",
     "playground": "nuxt dev playground",
     "lint": "eslint .",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
+    "test:css:dist": "FORMFORGE_CSS_FILE=dist/runtime/assets/formforge.css vitest run test/formforge-css.spec.ts",
+    "verify:package": "bun .github/scripts/verify-package.ts",
+    "types:generate": "cd ../formforge && composer run types:generate",
+    "types:check": "cd ../formforge && composer run types:check",
     "prepublishOnly": "npm run build"
   },
   "peerDependencies": {
     "@nuxt/ui": "^4.9.0",
-    "nuxt": "^4.4.8"
+    "nuxt": "^4.5.1"
   },
   "dependencies": {
-    "@internationalized/date": "^3.12.2",
-    "tailwindcss": "^4.3.2",
+    "@internationalized/date": "^3.12.4",
+    "tailwindcss": "^4.3.3",
     "vuedraggable": "^4.1.0",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@nuxt/kit": "^4.4.8",
-    "@nuxt/module-builder": "^1.0.2",
-    "@nuxt/ui": "^4.9.0",
+    "@nuxt/kit": "^4.7.1",
+    "@nuxt/module-builder": "^1.0.4",
+    "@nuxt/ui": "^4.13.1",
     "@types/node": "^22.20.8",
-    "eslint": "^10.6.0",
-    "eslint-plugin-vue": "^10.9.2",
-    "nuxt": "^4.4.8",
+    "eslint": "^10.16.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "happy-dom": "^21.0.4",
+    "nuxt": "^4.7.1",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.62.1",
-    "vitest": "^4.1.9",
-    "vue-eslint-parser": "^10.4.1",
-    "vue-tsc": "^3.3.6"
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2",
+    "vue-eslint-parser": "^10.5.1",
+    "vue-tsc": "^3.4.1"
   },
   "publishConfig": {
     "access": "public",
