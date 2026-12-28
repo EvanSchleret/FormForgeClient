@@ -1,7 +1,6 @@
 import type { useFormForgeI18n } from '../composables/useFormForgeI18n'
 import type { FormForgeJsonObject } from '../types'
 import { getFormForgeCountryName } from './country'
-import { sanitizeFormForgeInlineRichText } from './rich-text'
 
 const ADDRESS_KEYS = ['line1', 'line2', 'city', 'state', 'zip', 'country'] as const
 
@@ -491,7 +490,7 @@ function createPagesFromSchema(
     items: page.fields.map((field, fieldIndex) => ({
       id: field.fieldKey,
       ...(typeof field.label === 'string' && field.label.trim() !== ''
-        ? { question: sanitizeFormForgeInlineRichText(field.label), hasRichLabel: true }
+        ? { question: field.label, hasRichLabel: true }
         : { question: t('response.question.fallback', { index: fieldIndex + 1 }) }),
       answer: makeAnswer(
         mapFieldAnswerValue(field, payload[field.name]),

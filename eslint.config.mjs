@@ -11,16 +11,8 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   ...pluginVue.configs['flat/recommended'],
   {
-    files: ['src/runtime/renderers/default/FormForgeRendererField.vue'],
-    rules: { 'vue/no-v-html': ['warn', { ignorePattern: '^(labelHtml|helpTextHtml)\\(\\)$' }] }
-  },
-  {
-    files: ['src/runtime/renderers/default/builder/FormForgeBuilderQuestionRow.vue'],
-    rules: { 'vue/no-v-html': ['warn', { ignorePattern: '^questionLabelHtml\\(\\)$' }] }
-  },
-  {
-    files: ['src/runtime/renderers/default/FormForgeResponse.vue'],
-    rules: { 'vue/no-v-html': ['warn', { ignorePattern: '^item\\.question$' }] }
+    files: ['src/runtime/renderers/default/FormForgeRichText.vue'],
+    rules: { 'vue/no-v-html': ['warn', { ignorePattern: '^sanitizedHtml$' }] }
   },
   {
     files: ['**/*.vue'],
