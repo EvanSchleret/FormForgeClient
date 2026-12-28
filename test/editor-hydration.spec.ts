@@ -2,6 +2,7 @@ import { createApp, createSSRApp, h, nextTick, reactive, ref, shallowRef, type A
 import { afterEach, expect, it, vi } from 'vitest'
 import { renderToString } from 'vue/server-renderer'
 import DescriptionField from '../src/runtime/renderers/default/builder/FormForgeBuilderDescriptionField.vue'
+import RichText from '../src/runtime/renderers/default/FormForgeRichText.vue'
 import ResponseView from '../src/runtime/renderers/default/FormForgeResponse.vue'
 import BlockSettings from '../src/runtime/renderers/default/FormForgeBuilderBlockSettingsModal.vue'
 import Renderer from '../src/runtime/renderers/default/FormForgeRenderer.vue'
@@ -584,4 +585,26 @@ it('distinguishes a missing description from an empty one when adding, editing a
   await nextTick()
   expect(value.value).toBeUndefined()
   expect(root.querySelector('input')).toBeNull()
+})
+
+it('hydrates inline rich text and switches to a literal fallback when the label is empty', async () => {
+  const value = ref('<p><strong>Name</strong></p>')
+  const host = () => h(RichText, { value: value.value, inline: true, fallback: '<em>Placeholder</em>' })
+  const root = document.createElement('div')
+  root.innerHTML = await renderToString(createSSRApp(host))
+  const label = root.querySelector('span')
+  expect(label?.innerHTML).toBe('<strong>Name</strong>')
+
+  const app = createSSRApp(host)
+  app.mount(root)
+  apps.push(() => app.unmount())
+  expect(root.querySelector('span')).toBe(label)
+  expect(label?.innerHTML).toBe('<strong>Name</strong>')
+  value.value = '<p></p>'
+  await nextTick()
+  expect(root.textContent).toBe('<em>Placeholder</em>')
+  expect(root.querySelector('em')).toBeNull()
+  value.value = '<em>Updated</em>'
+  await nextTick()
+  expect(root.querySelector('em')?.textContent).toBe('Updated')
 })

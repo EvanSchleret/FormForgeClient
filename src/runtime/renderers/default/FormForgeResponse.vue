@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useRoute, watch } from '#imports'
+import FormForgeRichText from './FormForgeRichText.vue'
 import { useFormForgeGetForm } from '../../composables/useFormForgeGetForm'
 import { useFormForgeI18n } from '../../composables/useFormForgeI18n'
 import { useFormForgeResponses } from '../../composables/useFormForgeResponses'
@@ -247,9 +248,10 @@ watch(
               class="ff:formforge:grid ff:formforge:grid-cols-1 ff:formforge:gap-2 ff:formforge:md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] ff:formforge:md:gap-6"
             >
               <p class="ff:formforge:whitespace-pre-wrap ff:formforge:text-sm ff:formforge:weight-500 ff:formforge:text-default">
-                <span
+                <FormForgeRichText
                   v-if="item.hasRichLabel"
-                  v-html="item.question"
+                  :value="item.question"
+                  inline
                 />
                 <span v-else>{{ item.question }}</span>
               </p>
@@ -348,9 +350,10 @@ watch(
               class="ff:formforge:stack-1"
             >
               <p class="ff:formforge:whitespace-pre-wrap ff:formforge:text-sm ff:formforge:weight-500 ff:formforge:text-default">
-                <span
+                <FormForgeRichText
                   v-if="item.hasRichLabel"
-                  v-html="item.question"
+                  :value="item.question"
+                  inline
                 />
                 <span v-else>{{ item.question }}</span>
               </p>

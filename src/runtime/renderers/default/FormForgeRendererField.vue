@@ -7,7 +7,7 @@ import type {
 } from '../../types'
 import { useFormForgeI18n } from '../../composables/useFormForgeI18n'
 import { getFormForgeCountryOptions, normalizeFormForgeCountryCode } from '../../utils/country'
-import { sanitizeFormForgeInlineRichText, sanitizeFormForgeRichText } from '../../utils/rich-text'
+import FormForgeRichText from './FormForgeRichText.vue'
 import { resolveTemporalMode } from '../../utils/temporal'
 
 type FormForgeDynamicValue = string | number | boolean | null | undefined | DateValue | Time | File | File[] | Record<string, unknown> | Array<unknown>
@@ -114,22 +114,6 @@ function isTemporalTimeInput(): boolean {
     ? temporalMode.value === 'time'
     : props.field.type === 'time'
 }
-
-function labelHtml(): string {
-  if (typeof props.field.label !== 'string' || props.field.label.trim() === '') {
-    return ''
-  }
-
-  return sanitizeFormForgeInlineRichText(props.field.label)
-}
-
-function helpTextHtml(): string {
-  if (typeof props.field.help_text !== 'string' || props.field.help_text.trim() === '') {
-    return ''
-  }
-
-  return sanitizeFormForgeRichText(props.field.help_text)
-}
 </script>
 
 <template>
@@ -141,7 +125,10 @@ function helpTextHtml(): string {
       :ui="fieldUi"
     >
       <template #label>
-        <span v-html="labelHtml()" />
+        <FormForgeRichText
+          :value="field.label"
+          inline
+        />
       </template>
 
       <UInput
@@ -300,10 +287,10 @@ function helpTextHtml(): string {
         @update:model-value="(nextValue: FormForgeDynamicValue) => emit('update:modelValue', nextValue)"
       />
 
-      <div
+      <FormForgeRichText
         v-if="typeof field.help_text === 'string' && field.help_text.trim() !== ''"
         class="formforge-rich-text ff:formforge:mt-2 ff:formforge:text-sm ff:formforge:text-muted"
-        v-html="helpTextHtml()"
+        :value="field.help_text"
       />
     </UFormField>
   </div>

@@ -27,7 +27,8 @@ Use this README as a quick start only.
 
 - Nuxt `4.x`
 - `@nuxt/ui` `4.x`
-- Node.js `>=20` or Bun `>=1.3`
+- For server-side rendering, use Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` and meet the requirements of your Nuxt version. The rich text renderer uses DOMPurify with jsdom on the server.
+- Bun `>=1.3` for the development commands below.
 
 ## Install
 

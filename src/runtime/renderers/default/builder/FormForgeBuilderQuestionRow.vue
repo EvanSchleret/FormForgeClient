@@ -4,7 +4,7 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 import { useFormForgeI18n } from '../../../composables/useFormForgeI18n'
 import type { FormForgeFieldSchema, FormForgeFieldType, FormForgePageSchema } from '../../../types'
 import { resolveTemporalMode } from '../../../utils/temporal'
-import { sanitizeFormForgeInlineRichText } from '../../../utils/rich-text'
+import FormForgeRichText from '../FormForgeRichText.vue'
 import FormForgeBuilderAddressFieldsCard from './FormForgeBuilderAddressFieldsCard.vue'
 import FormForgeBuilderChoiceDisplayField from './FormForgeBuilderChoiceDisplayField.vue'
 import FormForgeBuilderChoiceOptionsField from './FormForgeBuilderChoiceOptionsField.vue'
@@ -133,14 +133,6 @@ function fieldMenuItems(): DropdownMenuItem[] {
   ]
 }
 
-function questionLabelHtml(): string {
-  if (typeof props.field.label !== 'string' || props.field.label.trim() === '') {
-    return ''
-  }
-
-  return sanitizeFormForgeInlineRichText(props.field.label)
-}
-
 function isAddressFieldRequired(): boolean {
   if (props.field.type !== 'address' || !Array.isArray(props.field.address_fields)) {
     return false
@@ -187,13 +179,11 @@ function blockEnterKeydown(_editor: unknown, event: KeyboardEvent): boolean {
               {{ t('builder.questionLabel') }} {{ index + 1 }}
             </p>
             <p class="ff:formforge:truncate ff:formforge:text-sm ff:formforge:weight-700">
-              <span
-                v-if="questionLabelHtml() !== ''"
-                v-html="questionLabelHtml()"
+              <FormForgeRichText
+                :value="field.label"
+                :fallback="field.placeholder || field.type"
+                inline
               />
-              <span v-else>
-                {{ field.placeholder || field.type }}
-              </span>
             </p>
             <p class="ff:formforge:text-xs ff:formforge:text-muted">
               {{ questionRequiredLabel() }}
