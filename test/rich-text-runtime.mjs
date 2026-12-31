@@ -12,3 +12,7 @@ const expected = 'Terms &amp; <strong>conditions</strong><br><a href="/help">Hel
 assert.equal(sanitizeFormForgeRichText(input), `<p>${expected}</p>`)
 assert.equal(sanitizeFormForgeInlineRichText(input), expected)
 assert.equal(sanitizeFormForgeRichText(input), `<p>${expected}</p>`)
+
+const list = '<ul><li><em>One</em></li><li>Two</li></ul>'
+assert.equal(sanitizeFormForgeInlineRichText(list), '<em>One</em> Two')
+assert.equal(sanitizeFormForgeRichText(list), list)

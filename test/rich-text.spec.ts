@@ -44,6 +44,23 @@ describe('FormForge rich text policy', () => {
     expect(sanitizeFormForgeInlineRichText(html)).toBe('<em>One</em>')
   })
 
+  it.each(['ul', 'ol'])('separates adjacent %s items only in inline labels', (tag) => {
+    const html = `<${tag}><li>Oui</li><li>Non</li><li>Autre</li></${tag}>`
+    expect(sanitizeFormForgeInlineRichText(html)).toBe('Oui Non Autre')
+    expect(sanitizeFormForgeRichText(html)).toBe(html)
+  })
+
+  it('keeps existing spaces and filters nested list items before rendering an inline label', async () => {
+    const value = '<ol><li><strong class="editor">A</strong><ul><li>B</li> <li>C</li></ul></li><li><a href="ftp://example.com">D</a></li></ol>'
+    const html = await renderToString(h(RichText, { value, inline: true }))
+    expect(html).toBe('<span><strong>A</strong> B C <a>D</a></span>')
+  })
+
+  it('preserves escaped list markup as text', () => {
+    const text = '&lt;li&gt;Name&lt;/li&gt;'
+    expect(sanitizeFormForgeInlineRichText(text)).toBe(text)
+  })
+
   it('renders formatted help text on the server without a browser window', async () => {
     const value = '<p>Terms &amp; conditions<br><u>Read</u></p>'
     const html = await renderToString(h(RichText, { value, class: 'formforge-rich-text' }))
