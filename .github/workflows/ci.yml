@@ -105,5 +105,11 @@ jobs:
       - name: Build package
         run: bun run build
 
-      - name: Verify packed package in a Nuxt consumer
+      - name: Test compiled rich text filter on Node.js
+        run: node test/rich-text-runtime.mjs node
+
+      - name: Test compiled rich text filter on Bun
+        run: bun test/rich-text-runtime.mjs bun
+
+      - name: Verify packed Nuxt SSR on Node.js and Bun
         run: bun run verify:package

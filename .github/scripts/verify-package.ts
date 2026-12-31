@@ -117,6 +117,8 @@ async function verifyTarball(tarball: string, manifest: PackageManifest, reposit
     'dist/runtime/renderers/default/FormForgeRenderer.vue',
     'dist/runtime/renderers/default/FormForgeBuilder.vue',
     'dist/runtime/renderers/default/FormForgeResponse.vue',
+    'dist/runtime/renderers/default/FormForgeRichText.vue',
+    'dist/runtime/utils/rich-text.js',
     'dist/runtime/renderers/default/FormForgeCategoryCreateModal.vue',
     'dist/runtime/types/generated/statistics.d.ts',
     'dist/runtime/assets/formforge.css'
@@ -199,7 +201,10 @@ async function verifyConsumer(tarball: string, manifest: PackageManifest, direct
   runCommand(['bun', 'install'], consumerDirectory)
   runCommand(['bun', 'run', 'nuxt', 'prepare'], consumerDirectory)
   runCommand(['bun', 'run', 'vue-tsc', '--noEmit', '--project', 'tsconfig.json'], consumerDirectory)
-  await verifyConsumerRendering(consumerDirectory)
+  for (const runtime of ['node', 'bun'] as const) {
+    await verifyConsumerRendering(consumerDirectory, runtime)
+    process.stdout.write(`Verified Nuxt SSR with ${runtime}\n`)
+  }
 }
 
 async function getAvailablePort(): Promise<number> {
@@ -253,10 +258,10 @@ async function fetchNuxtPage(url: string, server: ReturnType<typeof spawn>): Pro
   throw new Error(`Nuxt consumer did not respond: ${lastError}`)
 }
 
-async function verifyConsumerRendering(consumerDirectory: string): Promise<void> {
+async function verifyConsumerRendering(consumerDirectory: string, runtime: 'node' | 'bun'): Promise<void> {
   const port = await getAvailablePort()
   let serverOutput = ''
-  const server = spawn('node', ['node_modules/nuxt/bin/nuxt.mjs', 'dev', '--host', '127.0.0.1', '--port', String(port)], {
+  const server = spawn(runtime, ['node_modules/nuxt/bin/nuxt.mjs', 'dev', '--no-fork', '--host', '127.0.0.1', '--port', String(port)], {
     cwd: consumerDirectory,
     stdio: ['ignore', 'pipe', 'pipe']
   })
@@ -268,6 +273,9 @@ async function verifyConsumerRendering(consumerDirectory: string): Promise<void>
 
   try {
     const response = await fetchNuxtPage(`http://127.0.0.1:${port}/formforge-consumer`, server)
+      .catch(error => {
+        throw new Error(`Nuxt SSR failed on ${runtime}: ${error}\n${serverOutput}`)
+      })
     const html = await response.text()
 
     if (!response.ok) {
@@ -276,7 +284,7 @@ async function verifyConsumerRendering(consumerDirectory: string): Promise<void>
       throw new Error(`Nuxt consumer failed to render FormForge (HTTP ${response.status}):\n${details}`)
     }
 
-    for (const marker of ['Consumer builder question', 'Consumer renderer question', 'Outside FormForge']) {
+    for (const marker of [`data-ssr-runtime="${runtime}"`, 'Consumer builder question', '<strong>Consumer renderer question</strong>', 'Outside FormForge']) {
       if (!html.includes(marker)) {
         throw new Error(`Nuxt consumer response did not render "${marker}":\n${html.slice(-4000)}`)
       }
