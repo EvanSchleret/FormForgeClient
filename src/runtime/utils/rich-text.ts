@@ -3,6 +3,19 @@ import { window as serverWindow } from 'purify-edge'
 
 const purifier = createDOMPurify(import.meta.client ? window : serverWindow)
 
+if (purifier.isSupported) {
+  purifier.addHook('uponSanitizeElement', (node, { tagName, allowedTags }) => {
+    if (tagName !== 'li' || allowedTags.li || !node.ownerDocument) {
+      return
+    }
+
+    const previous = node.previousSibling
+    if (previous && !/\s$/.test(previous.nodeValue ?? '') && !/^\s/.test(node.firstChild?.nodeValue ?? '')) {
+      node.insertBefore(node.ownerDocument.createTextNode(' '), node.firstChild)
+    }
+  })
+}
+
 function sanitize(value: string, config: Config): string {
   return purifier.isSupported ? purifier.sanitize(value, config) : ''
 }
