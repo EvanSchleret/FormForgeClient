@@ -1,4 +1,11 @@
-import { sanitize, type Config } from 'isomorphic-dompurify'
+import createDOMPurify, { type Config } from 'dompurify'
+import { window as serverWindow } from 'purify-edge'
+
+const purifier = createDOMPurify(import.meta.client ? window : serverWindow)
+
+function sanitize(value: string, config: Config): string {
+  return purifier.isSupported ? purifier.sanitize(value, config) : ''
+}
 
 const inlineTags = ['a', 'b', 'br', 'em', 'i', 'strong', 'u']
 const inlineConfig: Config = {

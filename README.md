@@ -27,8 +27,10 @@ Use this README as a quick start only.
 
 - Nuxt `4.x`
 - `@nuxt/ui` `4.x`
-- For server-side rendering, use Node.js `^22.22.2 || ^24.15.0 || >=26.0.0` and meet the requirements of your Nuxt version. The rich text renderer uses DOMPurify with jsdom on the server.
+- Node.js compatible with your Nuxt version, or Bun for SSR. CI verifies the packed module with the Node.js version in `.nvmrc` and the Bun version in `packageManager`.
 - Bun `>=1.3` for the development commands below.
+
+Rich text uses DOMPurify with the browser DOM on the client and a parse5-backed window from `purify-edge` on the server. Both use the same tag, attribute and URL rules.
 
 ## Install
 

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { FormForgeBuilderDraft, FormForgeFormSchema } from '@evanschleret/formforgeclient/runtime'
 
+const ssrRuntime = useState('ssr-runtime', () => 'Bun' in globalThis ? 'bun' : 'node')
+
 const builderDraft = ref<FormForgeBuilderDraft>({
   uuid: null,
   key: null,
@@ -47,7 +49,7 @@ const rendererSchema: FormForgeFormSchema = {
       type: 'text',
       name: 'renderer_question',
       page_key: 'renderer_page',
-      label: 'Consumer renderer question',
+      label: '<p><strong class="editor">Consumer renderer question</strong></p>',
       required: false,
       nullable: true,
       default: null,
@@ -66,7 +68,7 @@ const rendererSchema: FormForgeFormSchema = {
           type: 'text',
           name: 'renderer_question',
           page_key: 'renderer_page',
-          label: 'Consumer renderer question',
+          label: '<p><strong class="editor">Consumer renderer question</strong></p>',
           required: false,
           nullable: true,
           default: null,
@@ -85,7 +87,7 @@ const rendererSchema: FormForgeFormSchema = {
 </script>
 
 <template>
-  <main>
+  <main :data-ssr-runtime="ssrRuntime">
     <p
       data-formforge-scope-probe
       class="ff:formforge:min-w-56"
